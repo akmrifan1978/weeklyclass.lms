@@ -1536,7 +1536,8 @@
     "editBooking": "Edit booking",
     "bookingUpdated": "Booking updated.",
     "nobodyNamed": "Enter at least one name.",
-    "cannotEditCancelled": "A cancelled booking cannot be edited."
+    "cannotEditCancelled": "A cancelled booking cannot be edited.",
+    "viewEvent": "View event"
   },
   "notes": {
     "new": "New note",

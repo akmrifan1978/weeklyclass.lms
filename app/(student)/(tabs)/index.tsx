@@ -51,8 +51,10 @@ import { studentNavSections } from '@/constants/studentNav';
 import { LanguageMenu } from '@/components/shared/LanguageMenu';
 import { LogoutButton } from '@/components/shared/LogoutButton';
 import { UpcomingClasses } from '@/components/shared/UpcomingClasses';
+import { EventCard } from '@/features/events/EventCard';
 import {
   Avatar,
+  Button,
   Card,
   EmptyState,
   Screen,
@@ -102,13 +104,21 @@ export default function StudentHome() {
       progressService.loadUserProgress(user).catch(() => null),
       // Already fetched for the reminder scheduler and then discarded. Kept
       // now, because the same list is what the photographs are drawn from.
-      listUpcomingForUser({ classId: user.classId ?? null, role: user.role, pageSize: 6 })
-        // Classes only. An entry carrying `registration` is a ticketed
-        // event and lives on the events screen, with its seat count and
-        // its booking button; showing it here as a class is what made
-        // the two look like one thing.
-        .then((events) => events.filter((event) => !event.registration))
-        .catch(() => []),
+      listUpcomingForUser({ classId: user.classId ?? null, role: user.role, pageSize: 8 })
+        // Split, not discarded.
+        //
+        // Classes and ticketed events are kept apart because showing them in
+        // one list made the two look like one thing. But the ticketed ones
+        // were then THROWN AWAY here, on the reasoning that they "live on the
+        // events screen" — and no tab, tile or link anywhere took a student
+        // to that screen. The comment described a page nobody could open, so
+        // an event with registration open was invisible to every student in
+        // the centre and nobody could book a place.
+        .then((events) => ({
+          classes: events.filter((event) => !event.registration),
+          ticketed: events.filter((event) => Boolean(event.registration)),
+        }))
+        .catch(() => ({ classes: [], ticketed: [] })),
       getLiveVideo().catch(() => null),
       getFeaturedVideo().catch(() => null),
       getLatestArticle().catch(() => null),
@@ -126,7 +136,9 @@ export default function StudentHome() {
     return {
       event,
       progress,
-      upcoming,
+      upcoming: upcoming.classes,
+      /** Events that take bookings, which the student can open and book. */
+      ticketed: upcoming.ticketed,
       liveVideo,
       featuredVideo,
       article,
@@ -332,6 +344,42 @@ export default function StudentHome() {
               </View>
             </Card>
           )}
+
+          {/* Events that take bookings.
+              Their own section, above the classes, because an open
+              registration is the one thing on this screen with a deadline and
+              something for the reader to do. Each card opens the events
+              screen, where the booking form and the ticket already live. */}
+          {(data?.ticketed?.length ?? 0) > 0 ? (
+            <>
+              <Spacer size={spacing.xxl} />
+              <SectionHeader
+                title={t('nav.events')}
+                icon="ticket-outline"
+                actionLabel={t('common.viewAll')}
+                onAction={() => router.push('/(student)/events')}
+              />
+              <View style={{ gap: spacing.md }}>
+                {data!.ticketed.slice(0, 2).map((event) => (
+                  <EventCard
+                    key={event.id}
+                    event={event}
+                    actions={
+                      <Button
+                        label={t(
+                          event.registration?.status === 'open' ? 'event.book' : 'event.viewEvent'
+                        )}
+                        icon="ticket-outline"
+                        size="sm"
+                        variant={event.registration?.status === 'open' ? 'primary' : 'outline'}
+                        onPress={() => router.push('/(student)/events')}
+                      />
+                    }
+                  />
+                ))}
+              </View>
+            </>
+          ) : null}
 
           {(data?.upcoming?.length ?? 0) > 0 ? (
             <>
