@@ -248,7 +248,10 @@ export function BookingSheet({
       {/* Only where there is something to waive. A code box on a free event
           asks a question with no answer. Hidden while editing too: an admin
           correcting a booking is not redeeming a code. */}
-      {!editing && !hideAmount && total > 0 ? (
+      {/* The code box stays even when the amount is hidden. A guest given a
+          code still has to be able to use it, and "Free" tells them the code
+          worked without telling them what it saved. */}
+      {!editing && total > 0 ? (
         <View style={styles.promoRow}>
           <TextField
             label={t('promo.code')}
@@ -351,9 +354,19 @@ export function BookingSheet({
         <Text style={styles.totalSeats}>{named.length}</Text>
       </View>
       {hideAmount ? (
-        /* No figure at all, and a line saying who to ask instead. Leaving the
-           row blank would read as free. */
-        <Text style={styles.payNote}>{t('event.contributionNote')}</Text>
+        promoState.ok ? (
+          /* A code was accepted, so there is good news to give — and it can
+             be given without a figure. The struck-through price below would
+             have shown exactly the number this event is hiding. */
+          <View style={styles.totalRow}>
+            <Text style={styles.totalLabel}>{t('event.totalFee')}</Text>
+            <Text style={styles.totalFee}>{t('promo.free')}</Text>
+          </View>
+        ) : (
+          /* No figure at all, and a line saying who to ask instead. Leaving
+             the row blank would read as free. */
+          <Text style={styles.payNote}>{t('event.contributionNote')}</Text>
+        )
       ) : (
       <View style={styles.totalRow}>
         <Text style={styles.totalLabel}>{t('event.totalFee')}</Text>
