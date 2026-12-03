@@ -113,6 +113,13 @@ export function BookingSheet({
   };
 
   const settings = event?.registration;
+  /**
+   * Whether this event's prices are kept off the participant's screen.
+   *
+   * Read from the event, so it is one organiser's decision about one event
+   * rather than a setting somebody has to remember everywhere.
+   */
+  const hideAmount = settings?.hideAmount === true;
 
   const ageOptions = useMemo<Option<AgeGroup>[]>(
     () => AGE_GROUPS.map((g) => ({ value: g, label: t(`event.age_${g}`) })),
@@ -218,7 +225,9 @@ export function BookingSheet({
              opens and does not is worse than something that never claimed to. */
           <View style={styles.ageChip}>
             <Text style={styles.ageText}>{t(`event.age_${selfAge}`)}</Text>
-            <Text style={styles.agePrice}>{priceLabel(selfAge)}</Text>
+            {/* The band still shows — it says who the place is for — but not
+                what that band costs. */}
+            {hideAmount ? null : <Text style={styles.agePrice}>{priceLabel(selfAge)}</Text>}
           </View>
         )}
       </View>
@@ -239,7 +248,7 @@ export function BookingSheet({
       {/* Only where there is something to waive. A code box on a free event
           asks a question with no answer. Hidden while editing too: an admin
           correcting a booking is not redeeming a code. */}
-      {!editing && total > 0 ? (
+      {!editing && !hideAmount && total > 0 ? (
         <View style={styles.promoRow}>
           <TextField
             label={t('promo.code')}
@@ -326,7 +335,7 @@ export function BookingSheet({
 
       {/* What each band costs, shown only when they actually differ — an event
           with one price for everyone does not need a price table. */}
-      {settings && hasBandedPrices(settings) ? (
+      {settings && !hideAmount && hasBandedPrices(settings) ? (
         <View style={styles.priceTable}>
           {AGE_GROUPS.map((group) => (
             <View key={group} style={styles.priceLine}>
@@ -341,6 +350,11 @@ export function BookingSheet({
         <Text style={styles.totalLabel}>{t('event.totalSeats')}</Text>
         <Text style={styles.totalSeats}>{named.length}</Text>
       </View>
+      {hideAmount ? (
+        /* No figure at all, and a line saying who to ask instead. Leaving the
+           row blank would read as free. */
+        <Text style={styles.payNote}>{t('event.contributionNote')}</Text>
+      ) : (
       <View style={styles.totalRow}>
         <Text style={styles.totalLabel}>{t('event.totalFee')}</Text>
         {/* A redeemed code shows the price struck through beside the zero, so
@@ -361,7 +375,11 @@ export function BookingSheet({
         )}
       </View>
 
-      <Text style={styles.payNote}>{t(promoState.ok ? 'promo.payNote' : 'event.payNote')}</Text>
+      )}
+
+      {hideAmount ? null : (
+        <Text style={styles.payNote}>{t(promoState.ok ? 'promo.payNote' : 'event.payNote')}</Text>
+      )}
     </FormSheet>
   );
 }

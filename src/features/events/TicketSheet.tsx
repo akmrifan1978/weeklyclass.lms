@@ -66,6 +66,15 @@ export function TicketSheet({
    * such field keeps the statement closed.
    */
   const statement = event?.registration?.statementVisible === true;
+  /*
+   * Prices kept off the holder's ticket, by the organiser's choice.
+   *
+   * The payment column goes with them: "Paid" beside a hidden amount still
+   * tells somebody they are settled, which is what they want to know at the
+   * door, so that one stays. The statement is nothing but figures, so it
+   * cannot survive the amount being hidden.
+   */
+  const hideAmount = event?.registration?.hideAmount === true;
 
   /*
    * A QR code is a ticket, so it waits until there is one.
@@ -188,12 +197,14 @@ export function TicketSheet({
               <Text style={styles.countValue}>{registration.seats}</Text>
               <Text style={styles.countLabel}>{t('event.totalSeats')}</Text>
             </View>
-            <View style={styles.count}>
-              <Text style={styles.countValue}>
-                {registration.amount} {registration.currency}
-              </Text>
-              <Text style={styles.countLabel}>{t('event.totalFee')}</Text>
-            </View>
+            {hideAmount ? null : (
+              <View style={styles.count}>
+                <Text style={styles.countValue}>
+                  {registration.amount} {registration.currency}
+                </Text>
+                <Text style={styles.countLabel}>{t('event.totalFee')}</Text>
+              </View>
+            )}
             <View style={styles.count}>
               <Text style={[styles.countValue, paid ? styles.paid : styles.unpaid]}>
                 {state === 'partial'
@@ -213,7 +224,7 @@ export function TicketSheet({
               one event's openness is not another's. It is the holder's own
               payment and nobody else's: what was due, what came in, what is
               left, and the day it was received. */}
-          {statement ? (
+          {statement && !hideAmount ? (
             <View style={styles.statement}>
               <Text style={styles.statementTitle}>{t('eventDash.statementTitle')}</Text>
               <Line label={t('event.totalSeats')} value={String(registration.seats)} />

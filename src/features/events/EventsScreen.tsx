@@ -47,6 +47,8 @@ export function EventsScreen({ basePath }: { basePath: string }) {
   const [ticket, setTicket] = useState<EventRegistration | null>(null);
   const [confirmDelete, setConfirmDelete] = useState<CalendarEvent | null>(null);
   const [busy, setBusy] = useState(false);
+  /** The event just booked, when its confirmation has to be read and closed. */
+  const [confirmedTitle, setConfirmedTitle] = useState<string | null>(null);
 
   const load = useCallback(async () => {
     // A guest is shown the public schedule instead — see GuestEventsList. The
@@ -103,9 +105,21 @@ export function EventsScreen({ basePath }: { basePath: string }) {
     setBusy(true);
     try {
       await bookings.book(booking, party, user, reference, promoCode || null);
-      // A free place is worth saying out loud: somebody who used a code should
-      // see that it worked, not just that a booking was made.
-      toast.success(t(promoCode ? 'promo.bookedFree' : 'event.booked'));
+      /*
+       * A toast is the wrong shape for this one message.
+       *
+       * Where the amount is hidden, the only way somebody learns what to pay
+       * is by being told to ask — and a line that slides away after three
+       * seconds is not telling them. That case gets a dialog they have to
+       * close. Everything else keeps the toast it had.
+       */
+      if (booking.registration?.hideAmount === true && !promoCode) {
+        setConfirmedTitle(booking.title);
+      } else {
+        // A free place is worth saying out loud: somebody who used a code
+        // should see that it worked, not just that a booking was made.
+        toast.success(t(promoCode ? 'promo.bookedFree' : 'event.booked'));
+      }
       setBooking(null);
       void reload();
     } catch (err) {
@@ -243,12 +257,18 @@ export function EventsScreen({ basePath }: { basePath: string }) {
                            — the balance, so a deposit is counted — or, when
                            nothing is owed, that the ticket is on its way. */
                         <Text style={styles.awaiting}>
-                          {bookings.outstandingOn(mine) > 0
-                            ? t('event.awaitingPaymentLine', {
-                                amount: bookings.outstandingOn(mine),
-                                currency: mine.currency,
-                              })
-                            : t('event.paidAwaitingTicket')}
+                          {/* With the amount hidden, the figure cannot be in
+                              this line either — it is replaced by the same
+                              thing the confirmation says: speak to the
+                              organiser. */}
+                          {event.registration?.hideAmount === true
+                            ? t('event.contributionPending')
+                            : bookings.outstandingOn(mine) > 0
+                              ? t('event.awaitingPaymentLine', {
+                                  amount: bookings.outstandingOn(mine),
+                                  currency: mine.currency,
+                                })
+                              : t('event.paidAwaitingTicket')}
                         </Text>
                       ) : (
                         <Text style={styles.awaiting}>
@@ -302,6 +322,20 @@ export function EventsScreen({ basePath }: { basePath: string }) {
           onChanged={() => void reload()}
         />
       </CrashBoundary>
+
+      {/* Read and closed, not decided — one button.
+          The event's own title sits above the sentence rather than inside
+          it, because the full name of a gathering is longer than a sentence
+          can carry and still read well. */}
+      <ConfirmDialog
+        visible={Boolean(confirmedTitle)}
+        title={t('event.bookingPendingTitle')}
+        message={`${confirmedTitle ?? ''}\n\n${t('event.bookingPendingBody')}\n\n${t('event.jazakallah')}`}
+        confirmLabel={t('common.ok')}
+        acknowledge
+        onConfirm={() => setConfirmedTitle(null)}
+        onCancel={() => setConfirmedTitle(null)}
+      />
 
       <CrashBoundary where="ticket">
         <TicketSheet

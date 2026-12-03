@@ -498,6 +498,21 @@ export interface EventRegistrationSettings {
    * shows one family what another paid.
    */
   statementVisible?: boolean;
+  /**
+   * Whether the people booking are shown what it costs.
+   *
+   * Off by default, so every existing event keeps showing its price. Turned
+   * on, the price per band, the price table, the total fee, the amount owed
+   * and the figures on the ticket all leave the participant's side of the
+   * app, and a booking ends with a message asking them to settle their
+   * contribution with the organiser.
+   *
+   * NOTHING IS HIDDEN FROM THE ORGANISER, and nothing is hidden from the
+   * accounts: the booking still carries its amount, the bookings list still
+   * shows it, and the event's income is counted exactly as before. This
+   * decides what is displayed to the person booking, never what is recorded.
+   */
+  hideAmount?: boolean;
 }
 
 /**
