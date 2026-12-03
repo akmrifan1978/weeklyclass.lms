@@ -73,6 +73,15 @@ interface EventForm {
   // one blank.
   bandedPricing: boolean;
   prices: Record<AgeGroup, string>;
+
+  /**
+   * Whether the people booking are shown what it costs.
+   *
+   * Off by default, so no existing event changes. For a centre that asks for
+   * a contribution rather than charging a ticket price, and settles it with
+   * each family privately.
+   */
+  hideAmount: boolean;
   referenceLabel: string;
   whatsappLink: string;
 }
@@ -101,6 +110,7 @@ const EMPTY: EventForm = {
   price: '',
   currency: 'SAR',
   bandedPricing: false,
+  hideAmount: false,
   prices: { infant: '', child: '', teenage: '', adult: '' },
   referenceLabel: '',
   whatsappLink: '',
@@ -269,6 +279,7 @@ export function CalendarManager({ classScope }: { classScope?: string[] }) {
 
         currency: event.registration?.currency ?? 'SAR',
         bandedPricing: Boolean(event.registration?.pricesByAgeGroup),
+        hideAmount: event.registration?.hideAmount === true,
         prices: bandsToForm(event.registration?.pricesByAgeGroup),
         referenceLabel: event.registration?.referenceLabel ?? '',
         whatsappLink: event.registration?.whatsappLink ?? '',
@@ -324,6 +335,17 @@ export function CalendarManager({ classScope }: { classScope?: string[] }) {
                     : undefined,
                   referenceLabel: form.referenceLabel.trim() || null,
                   whatsappLink: whatsappGroupLink(form.whatsappLink).link,
+                  hideAmount: form.hideAmount,
+                  /*
+                   * Carried over, not rebuilt.
+                   *
+                   * This form writes the whole `registration` map, so any
+                   * field it does not mention is erased. The statement switch
+                   * lives on the accounts screen, which meant that editing an
+                   * event's time here quietly closed a statement somebody had
+                   * opened, with nothing on either screen to suggest it.
+                   */
+                  statementVisible: existing?.registration?.statementVisible ?? false,
                 }
               : undefined,
             teacherId: user.role === 'teacher' ? user.uid : (existing?.teacherId ?? null),
@@ -570,6 +592,18 @@ export function CalendarManager({ classScope }: { classScope?: string[] }) {
                 description={t('event.bandedPricingHint')}
                 value={form.bandedPricing}
                 onValueChange={(v) => set('bandedPricing', v)}
+              />
+
+              {/*
+                Keeping the figure off the participant's screen. The price
+                above still applies and is still counted; this decides only
+                whether the person booking is shown it.
+              */}
+              <ToggleRow
+                label={t('event.hideAmount')}
+                description={t('event.hideAmountHint')}
+                value={form.hideAmount}
+                onValueChange={(v) => set('hideAmount', v)}
               />
 
               {form.bandedPricing ? (

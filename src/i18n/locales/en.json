@@ -1537,7 +1537,14 @@
     "bookingUpdated": "Booking updated.",
     "nobodyNamed": "Enter at least one name.",
     "cannotEditCancelled": "A cancelled booking cannot be edited.",
-    "viewEvent": "View event"
+    "viewEvent": "View event",
+    "hideAmount": "Hide the amount from participants",
+    "hideAmountHint": "The price above still applies and is still counted. It is simply not shown to the people booking: no price on the card, no total when booking, and no figure on their ticket. After booking they are asked to settle their contribution with you.",
+    "contributionNote": "The contribution for this event is settled with the organiser. You will be told the amount after your booking is registered.",
+    "contributionPending": "Registered — please contact the organiser to settle your contribution",
+    "bookingPendingTitle": "Booking Confirmation Pending",
+    "bookingPendingBody": "Your booking has been successfully registered. However, to confirm your participation in this Annual Gathering, please contact the event organiser and settle your allocated contribution amount.",
+    "jazakallah": "Jazakallahu Khairan."
   },
   "notes": {
     "new": "New note",

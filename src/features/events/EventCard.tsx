@@ -61,7 +61,11 @@ export function EventCard({
           <Text style={styles.title} numberOfLines={2}>
             {event.title}
           </Text>
-          {registration ? (
+          {/* "Paid" is itself a statement about money, so it goes when the
+              organiser has chosen to keep the cost off this screen. "Free"
+              stays: a free event has nothing to withhold, and saying so is
+              the opposite of a price. */}
+          {registration && !(registration.hideAmount === true && registration.price > 0) ? (
             <View style={registration.price > 0 ? styles.paidChip : styles.freeChip}>
               <Text style={registration.price > 0 ? styles.paidText : styles.freeText}>
                 {t(registration.price > 0 ? 'event.paid' : 'event.free')}
@@ -114,7 +118,7 @@ export function EventCard({
           ) : registration ? (
             <Fact icon="people-outline" text={String(event.registeredCount ?? 0)} />
           ) : null}
-          {registration && registration.price > 0 ? (
+          {registration && registration.price > 0 && registration.hideAmount !== true ? (
             <Fact
               icon="pricetag-outline"
               text={t('event.pricePerPerson', {

@@ -20,6 +20,7 @@ export function ConfirmDialog({
   cancelLabel,
   destructive = false,
   loading = false,
+  acknowledge = false,
   onConfirm,
   onCancel,
 }: {
@@ -30,6 +31,14 @@ export function ConfirmDialog({
   cancelLabel?: string;
   destructive?: boolean;
   loading?: boolean;
+  /**
+   * Something to be read and closed, not decided.
+   *
+   * One button. A message that only tells somebody what happened must not
+   * offer Cancel beside OK: there is nothing to cancel, and the pair invites
+   * the reader to wonder which one undoes it.
+   */
+  acknowledge?: boolean;
   onConfirm: () => void;
   onCancel: () => void;
 }) {
@@ -51,13 +60,15 @@ export function ConfirmDialog({
           {message ? <Text style={styles.message}>{message}</Text> : null}
 
           <View style={styles.actions}>
-            <Button
-              label={cancelLabel ?? t('common.cancel')}
-              onPress={onCancel}
-              variant="ghost"
-              disabled={loading}
-              style={styles.action}
-            />
+            {acknowledge ? null : (
+              <Button
+                label={cancelLabel ?? t('common.cancel')}
+                onPress={onCancel}
+                variant="ghost"
+                disabled={loading}
+                style={styles.action}
+              />
+            )}
             <Button
               label={confirmLabel ?? t('common.confirm')}
               onPress={onConfirm}
