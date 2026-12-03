@@ -1,5 +1,6 @@
 import React, { useCallback, useState } from 'react';
 import { Linking, StyleSheet, Text, View } from 'react-native';
+import { useRouter } from 'expo-router';
 import { useTranslation } from 'react-i18next';
 import { Ionicons } from '@expo/vector-icons';
 
@@ -31,6 +32,7 @@ export default function StudentCalendar() {
   const { t } = useTranslation();
   const { user, isGuest } = useAuth();
   const { language } = useLanguage();
+  const router = useRouter();
   const [mode, setMode] = useState<Mode>('upcoming');
 
   const load = useCallback(async () => {
@@ -114,8 +116,27 @@ export default function StudentCalendar() {
                         key={event.id}
                         event={event}
                         locale={language}
+                        // An event that takes bookings opens the events
+                        // screen, where the places, the price and the Book
+                        // button are. Until now this row was the only place a
+                        // student ever saw such an event, and it was a dead
+                        // end: no seats, no price, nothing to press, and no
+                        // other route to the booking form anywhere in the app.
+                        onPress={
+                          event.registration
+                            ? () => router.push('/(student)/events')
+                            : undefined
+                        }
                         trailing={
-                          event.meetingUrl ? (
+                          event.registration ? (
+                            <IconButton
+                              icon="ticket-outline"
+                              label={t('event.book')}
+                              background={colors.accentSoft}
+                              color={colors.accent}
+                              onPress={() => router.push('/(student)/events')}
+                            />
+                          ) : event.meetingUrl ? (
                             <IconButton
                               icon="videocam"
                               label={t(

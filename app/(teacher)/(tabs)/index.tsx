@@ -95,7 +95,12 @@ export default function TeacherHome() {
     { permission: 'VIEW_RESULTS', icon: 'trophy-outline', labelKey: 'nav.results', route: '/(teacher)/results', tint: brand.orange },
     { permission: 'MANAGE_CALENDAR', icon: 'calendar-outline', labelKey: 'nav.calendar', route: '/(teacher)/calendar', tint: brand.slate },
     { permission: 'MANAGE_CALENDAR', icon: 'videocam', labelKey: 'nav.onlineClasses', route: '/(teacher)/online-classes', tint: brand.red },
-    { permission: 'MANAGE_CALENDAR', icon: 'ticket', labelKey: 'nav.events', route: '/(teacher)/events', tint: brand.orangeLight },
+    // No permission: a teacher attends events as well as running them, and
+    // gating the tile on MANAGE_CALENDAR left anyone without it unable to
+    // reach the booking form at all — the same dead end students were in.
+    // The screen itself still shows the organiser's buttons only to whoever
+    // holds that permission.
+    { icon: 'ticket', labelKey: 'nav.events', route: '/(teacher)/events', tint: brand.orangeLight },
     // The assistant's whole job, and often their only tile: an account granted
     // VIEW_EVENT_DASHBOARD and nothing else lands here with one thing to press.
     { permission: 'VIEW_EVENT_DASHBOARD', icon: 'wallet-outline', labelKey: 'eventDash.title', route: '/(teacher)/event-dashboard', tint: brand.navy },
