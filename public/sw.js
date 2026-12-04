@@ -44,6 +44,33 @@ const BUILD = 'dev';
 const VERSION = 'weeklyclass-' + BUILD;
 const SHELL = '/index.html';
 
+/**
+ * Pictures, kept across builds.
+ *
+ * NOT versioned, and that is the point. A banner, a flyer and a profile
+ * photograph do not change when the app is rebuilt, and the moment somebody
+ * is most likely to be offline is just after an update has downloaded over a
+ * thin connection. Tying these to the build threw them away exactly then.
+ *
+ * Capped, because an event with thirty photographs would otherwise fill a
+ * phone quietly. Oldest out first: the cache holds what has been looked at
+ * recently, which is the best guess at what will be looked at next.
+ */
+const IMAGE_CACHE = 'weeklyclass-images';
+const IMAGE_LIMIT = 80;
+
+/**
+ * Caches that survive the sweep on activate.
+ *
+ * A function, not a constant: BADGE_CACHE is declared further down with
+ * `const`, and a top-level array built here would be evaluated before that
+ * line had run. The worker would throw on load, which in a service worker
+ * means no worker at all — no updates, no push, no offline shell.
+ */
+function keptCaches() {
+  return [VERSION, IMAGE_CACHE, BADGE_CACHE];
+}
+
 const OFFLINE_PAGE =
   '<!doctype html><meta charset="utf-8">' +
   '<meta name="viewport" content="width=device-width,initial-scale=1">' +
@@ -60,7 +87,28 @@ self.addEventListener('install', (event) => {
       // rather than only after the user has happened to load the app online
       // once since this worker took over.
       const cache = await caches.open(VERSION);
-      await cache.add(new Request(SHELL, { cache: 'reload' })).catch(() => undefined);
+      const shell = await fetch(new Request(SHELL, { cache: 'reload' })).catch(() => null);
+      if (shell && shell.ok) {
+        await cache.put(SHELL, shell.clone());
+
+        /*
+         * And the script the shell cannot run without.
+         *
+         * Caching the HTML alone left a gap nobody would think to test: a
+         * person installs the app, the connection drops before the bundle
+         * finishes, and from then on the shell loads from cache and asks for
+         * a script that is not there. A white page, with a working offline
+         * cache behind it. The bundle's name is in the HTML, so it is read
+         * out and fetched here while there is still a network.
+         */
+        const html = await shell.text().catch(() => '');
+        const scripts = html.match(/src="([^"]*\/_expo\/[^"]+\.js)"/g) || [];
+        await Promise.all(
+          scripts
+            .map((tag) => tag.slice(5, -1))
+            .map((src) => cache.add(new Request(src, { cache: 'reload' })).catch(() => undefined))
+        );
+      }
       await self.skipWaiting();
     })()
   );
@@ -70,9 +118,15 @@ self.addEventListener('activate', (event) => {
   event.waitUntil(
     (async () => {
       // Anything an earlier version cached is dropped, so a cache can never
-      // outlive the code that understood its contents.
+      // outlive the code that understood its contents — except the two whose
+      // contents are not version-specific at all. The badge cache was being
+      // cleared by this too, which meant every deploy lost the unread count
+      // a closed app shows on its icon.
       const keys = await caches.keys();
-      await Promise.all(keys.filter((key) => key !== VERSION).map((key) => caches.delete(key)));
+      const keep = keptCaches();
+      await Promise.all(
+        keys.filter((key) => !keep.includes(key)).map((key) => caches.delete(key))
+      );
       await self.clients.claim();
     })()
   );
@@ -311,7 +365,67 @@ self.addEventListener('fetch', (event) => {
     return;
   }
 
-  // Everything else — Firestore, Cloudinary, fonts, the translation service —
-  // goes straight to the network and is never stored. See the note at the top:
-  // these carry credentials or per-user data and are not this worker's to keep.
+  /*
+   * Pictures: the cached copy first, the network once.
+   *
+   * These are the one kind of remote request worth keeping. They carry no
+   * credentials, they are addressed by a URL that names the image rather
+   * than the viewer, and without them an offline app is a page of empty grey
+   * rectangles where the event banner, the flyer and the photographs were.
+   *
+   * Cache first rather than network first, deliberately: an image at a given
+   * URL does not change, and a reader on a slow connection should not wait
+   * for the network to confirm what is already on the disk. An image that is
+   * genuinely replaced gets a new URL from the upload service.
+   *
+   * Opaque responses are kept too. An <img> loads without CORS, so most of
+   * these cannot be read by script — but they draw perfectly from the cache,
+   * and refusing them would mean caching almost nothing.
+   */
+  if (request.destination === 'image') {
+    event.respondWith(
+      (async () => {
+        const cache = await caches.open(IMAGE_CACHE);
+        const hit = await cache.match(request);
+        if (hit) return hit;
+        try {
+          const fresh = await fetch(request);
+          // An error page stored under an image's URL would show a broken
+          // picture for as long as the cache lived.
+          if (fresh && (fresh.ok || fresh.type === 'opaque')) {
+            await cache.put(request, fresh.clone());
+            void trimCache(cache, IMAGE_LIMIT);
+          }
+          return fresh;
+        } catch (error) {
+          // Offline with nothing stored: let the image fail as an image,
+          // rather than resolving to something that is not one.
+          throw error;
+        }
+      })()
+    );
+    return;
+  }
+
+  // Everything else — Firestore, the upload service's API, fonts, the
+  // translation service — goes straight to the network and is never stored.
+  // See the note at the top: these carry credentials or per-user data and are
+  // not this worker's to keep.
 });
+
+/**
+ * Keeps a cache under a fixed number of entries, oldest first.
+ *
+ * `cache.keys()` returns them in insertion order, so the front of the list is
+ * the least recently added. Trimming after the write rather than before it
+ * means a request never waits on housekeeping.
+ */
+async function trimCache(cache, limit) {
+  try {
+    const keys = await cache.keys();
+    if (keys.length <= limit) return;
+    await Promise.all(keys.slice(0, keys.length - limit).map((key) => cache.delete(key)));
+  } catch {
+    // A cache that cannot be trimmed is not a reason to fail a request.
+  }
+}
