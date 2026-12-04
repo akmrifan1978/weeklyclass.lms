@@ -108,6 +108,44 @@ export function TicketSheet({
   const today = new Date().toISOString().slice(0, 10);
   const hasHappened = Boolean(event?.date) && String(event?.date) < today;
 
+  /**
+   * The ticket as a WhatsApp message.
+   *
+   * Text, not a picture: a screenshot of a QR code is unreadable on half the
+   * phones it reaches, while the link opens the real ticket page, which shows
+   * the QR at whatever size that screen can manage and says plainly whether
+   * it is valid. The code is written out as well, because a door with no
+   * signal can still check a six-character code against the list.
+   *
+   * No amount when the organiser has hidden it. A message is forwarded, and
+   * a figure kept off the screen must not travel in a line the holder pastes
+   * into a family group.
+   */
+  const shareOnWhatsApp = () => {
+    const names = registration.participants?.map((person) => person.name).filter(Boolean) ?? [];
+    const text = [
+      registration.eventTitle,
+      event ? `${event.date}  ${event.startTime}` : null,
+      event && (event.venue || event.location)
+        ? [event.venue, event.location].filter(Boolean).join(', ')
+        : null,
+      '',
+      `${t('event.ticketCode')}: ${code}`,
+      `${t('event.totalSeats')}: ${registration.seats}`,
+      names.length ? names.join(', ') : null,
+      hideAmount ? null : `${t('event.payment')}: ${t(paid ? 'event.paidYes' : 'event.paidNo')}`,
+      '',
+      t('event.ticketScan'),
+      bookings.ticketUrl(code),
+    ]
+      .filter((line) => line !== null && line !== undefined)
+      .join('\n');
+
+    // No number in the link: WhatsApp then asks who to send it to, which is
+    // the question the holder is answering.
+    Linking.openURL(`https://wa.me/?text=${encodeURIComponent(text)}`).catch(() => undefined);
+  };
+
   return (
     <FormSheet
       visible={visible}
@@ -273,6 +311,27 @@ export function TicketSheet({
           ))}
         </View>
       </View>
+
+      {/* Sending the ticket on.
+          A family books together and one person holds it; the others arrive
+          separately and need something to show. WhatsApp is where that gets
+          sent here, so the ticket carries its own way of being sent rather
+          than leaving somebody to photograph their screen.
+
+          Offered only once the ticket exists. Forwarding a pending request
+          as though it were a ticket is how somebody turns up to a door that
+          has no record of them. */}
+      {issued ? (
+        <Pressable
+          onPress={shareOnWhatsApp}
+          accessibilityRole="button"
+          accessibilityLabel={t('event.shareWhatsapp')}
+          style={({ pressed }) => [styles.whatsapp, { opacity: pressed ? 0.85 : 1 }]}
+        >
+          <Ionicons name="share-social-outline" size={18} color={colors.textInverse} />
+          <Text style={styles.whatsappText}>{t('event.shareWhatsapp')}</Text>
+        </Pressable>
+      ) : null}
 
       {whatsapp ? (
         <Pressable
