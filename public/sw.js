@@ -60,6 +60,40 @@ const IMAGE_CACHE = 'weeklyclass-images';
 const IMAGE_LIMIT = 80;
 
 /**
+ * Scripture, kept for good.
+ *
+ * THE ONE DELIBERATE EXCEPTION to the rule at the top of this file, and it
+ * holds for the reason that rule exists. Firestore is not cached here because
+ * its requests carry authentication and would serve one student another
+ * student's work. These two carry no credentials and no per-user data at all:
+ * the URL names a surah or a hadith, the answer is the same for every reader
+ * on earth, and it has been the same for centuries.
+ *
+ * It is also the request most worth keeping. Somebody reading Qur'an on a bus
+ * or in a masjid with no signal is the ordinary case, not the edge one, and an
+ * app that needs a connection to open a surah it has already shown is of
+ * little use to them.
+ *
+ * Not versioned: the text does not change when the app is rebuilt. Not
+ * capped either — the whole Qur'an with a translation is a couple of
+ * megabytes, which is less than the pictures on one event.
+ */
+const SCRIPTURE_CACHE = 'weeklyclass-scripture';
+
+/**
+ * Text, never recitation.
+ *
+ * The audio sits on the same CDN and is one file per ayah. Caching what gets
+ * played would quietly grow to hundreds of megabytes on somebody's phone
+ * without their ever asking for it, so it is left to the network.
+ */
+function isScripture(url) {
+  if (url.hostname === 'api.alquran.cloud') return true;
+  if (url.hostname === 'cdn.jsdelivr.net' && url.pathname.includes('/hadith-api')) return true;
+  return false;
+}
+
+/**
  * Caches that survive the sweep on activate.
  *
  * A function, not a constant: BADGE_CACHE is declared further down with
@@ -68,7 +102,7 @@ const IMAGE_LIMIT = 80;
  * means no worker at all — no updates, no push, no offline shell.
  */
 function keptCaches() {
-  return [VERSION, IMAGE_CACHE, BADGE_CACHE];
+  return [VERSION, IMAGE_CACHE, SCRIPTURE_CACHE, BADGE_CACHE];
 }
 
 const OFFLINE_PAGE =
@@ -359,6 +393,27 @@ self.addEventListener('fetch', (event) => {
           const cache = await caches.open(VERSION);
           await cache.put(request, fresh.clone());
         }
+        return fresh;
+      })()
+    );
+    return;
+  }
+
+  /*
+   * Qur'an and hadith: the cached copy first, always.
+   *
+   * Cache first and then the network, so a surah already read opens with no
+   * connection and without waiting for one. A revealed text is not going to
+   * be revised, so there is nothing to go stale.
+   */
+  if (isScripture(url)) {
+    event.respondWith(
+      (async () => {
+        const cache = await caches.open(SCRIPTURE_CACHE);
+        const hit = await cache.match(request);
+        if (hit) return hit;
+        const fresh = await fetch(request);
+        if (fresh && fresh.ok) await cache.put(request, fresh.clone());
         return fresh;
       })()
     );

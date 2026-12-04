@@ -1032,7 +1032,15 @@
     "resumesAt": "Continues from page {{page}}",
     "chooseJuz": "Choose a juz",
     "addBookmark": "Bookmark",
-    "removeBookmark": "Remove bookmark"
+    "removeBookmark": "Remove bookmark",
+    "offlineTitle": "Read without internet",
+    "offlineHint": "Saved on this device: {{held}} of {{total}} surahs. Save them all and the Qur’an opens anywhere, with no connection.",
+    "offlineReady": "The whole Qur’an is on this device",
+    "offlineReadyHint": "It opens with no connection. Recitation audio still needs internet.",
+    "saveOffline": "Save all",
+    "saving": "Saving {{done}} of {{total}} — {{surah}}",
+    "savedAll": "All {{count}} surahs are on this device.",
+    "savedPartly": "{{done}} of {{total}} surahs saved. Press Save all again to finish the rest."
   },
   "tajweed": {
     "searchRule": "Search a rule",

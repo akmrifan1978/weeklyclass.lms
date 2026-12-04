@@ -488,3 +488,79 @@ export async function getAyah(
   void AsyncStorage.setItem(cacheKey, JSON.stringify(result)).catch(() => undefined);
   return result;
 }
+
+// ---------------------------------------------------------------------------
+// Keeping the whole Qur'an on the device
+// ---------------------------------------------------------------------------
+
+/** How far a download has got, reported after every surah. */
+export interface DownloadProgress {
+  done: number;
+  total: number;
+  /** The surah just stored, for something truthful to show while it runs. */
+  surah: string;
+}
+
+/**
+ * Fetches every surah so the Qur'an can be read with no connection.
+ *
+ * WHY THIS EXISTS. A surah has always been kept after it is read, which is
+ * the right behaviour and nearly useless on its own: it means the Qur'an is
+ * available offline only in the parts somebody happened to open while they
+ * had a signal. Nobody opens a hundred and fourteen surahs to prepare for a
+ * journey. This does it for them, once.
+ *
+ * ONE AT A TIME, deliberately. A hundred and fourteen parallel requests to a
+ * free public API is the behaviour that gets an app blocked, and the reader
+ * is watching a progress line rather than waiting on the total.
+ *
+ * Already-stored surahs cost nothing: `getSurah` answers them from the cache
+ * without a request, so running this again after adding a few is quick, and
+ * resuming an interrupted download skips everything it already has.
+ *
+ * It returns the number newly held rather than throwing on the first failure.
+ * A connection that drops at surah ninety has still put ninety on the device,
+ * and telling somebody it failed would be a lie about what they now have.
+ */
+export async function downloadAll(
+  language: LanguageCode,
+  onProgress?: (progress: DownloadProgress) => void,
+  shouldStop?: () => boolean
+): Promise<{ stored: number; failed: number; total: number }> {
+  const surahs = await listSurahs();
+  let stored = 0;
+  let failed = 0;
+
+  for (const [index, summary] of surahs.entries()) {
+    if (shouldStop?.()) break;
+    try {
+      await getSurah(summary.number, language);
+      stored += 1;
+    } catch {
+      // Counted, not thrown: one surah the network lost should not undo the
+      // hundred that worked.
+      failed += 1;
+    }
+    onProgress?.({ done: index + 1, total: surahs.length, surah: summary.englishName });
+  }
+
+  return { stored, failed, total: surahs.length };
+}
+
+/**
+ * How much of the Qur'an is already on this device.
+ *
+ * Counted from the cache keys rather than by reading each surah, so asking is
+ * cheap enough to do whenever the screen opens.
+ */
+export async function downloadedCount(language: LanguageCode): Promise<number> {
+  const edition = TRANSLATIONS[language] ?? 'ar';
+  try {
+    const keys = await AsyncStorage.getAllKeys();
+    return keys.filter(
+      (key) => key.startsWith(CACHE_PREFIX) && key.endsWith(`/${edition}`)
+    ).length;
+  } catch {
+    return 0;
+  }
+}

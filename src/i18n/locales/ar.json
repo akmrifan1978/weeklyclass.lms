@@ -1032,7 +1032,15 @@
     "resumesAt": "يتابع من صفحة {{page}}",
     "chooseJuz": "اختر الجزء",
     "addBookmark": "إشارة مرجعية",
-    "removeBookmark": "إزالة الإشارة"
+    "removeBookmark": "إزالة الإشارة",
+    "offlineTitle": "القراءة بدون إنترنت",
+    "offlineHint": "المحفوظ على هذا الجهاز: {{held}} من {{total}} سورة. احفظها كلها ليُفتح المصحف في أي مكان دون اتصال.",
+    "offlineReady": "المصحف كامل على هذا الجهاز",
+    "offlineReadyHint": "يُفتح دون اتصال. أما صوت التلاوة فلا يزال يحتاج إنترنت.",
+    "saveOffline": "حفظ الكل",
+    "saving": "جارٍ حفظ {{done}} من {{total}} — {{surah}}",
+    "savedAll": "السور الـ{{count}} كلها على هذا الجهاز.",
+    "savedPartly": "حُفظت {{done}} من {{total}} سورة. اضغط \"حفظ الكل\" مرة أخرى لإكمال الباقي."
   },
   "tajweed": {
     "searchRule": "ابحث عن حكم",
