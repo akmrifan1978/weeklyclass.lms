@@ -35,7 +35,22 @@ import { GuestEventsList } from './GuestEventsList';
  * the reason there isn't one. Two screens would have meant two places to change
  * the card every time an event gained a field.
  */
-export function EventsScreen({ basePath }: { basePath: string }) {
+export function EventsScreen({
+  basePath,
+  focusId = null,
+}: {
+  basePath: string;
+  /**
+   * One event to show, instead of the whole list.
+   *
+   * Opening an event from the calendar or the dashboard used to land on this
+   * screen with every event on it, so tapping "Annual Gathering" showed the
+   * Umrah and Haj packages as well and left the reader to find the one they
+   * had asked for. With an id, this is that event's page: the same card, the
+   * same booking form, the same ticket, and nothing else competing with it.
+   */
+  focusId?: string | null;
+}) {
   const { t } = useTranslation();
   const toast = useToast();
   const { user, can, isGuest } = useAuth();
@@ -94,6 +109,19 @@ export function EventsScreen({ basePath }: { basePath: string }) {
   }, [user?.uid, isGuest, isOrganiser]);
 
   const { data, loading, refreshing, error, reload, refresh } = useAsync(load, [load]);
+
+  /*
+   * Narrowed to the one asked for — unless it is not in the list, in which
+   * case the whole list is better than an empty screen. A student arriving
+   * from a link to an event that has since closed should see what IS on,
+   * not a page saying nothing exists.
+   */
+  const shown = (() => {
+    const all = data?.events ?? [];
+    if (!focusId) return all;
+    const one = all.filter((event) => event.id === focusId);
+    return one.length > 0 ? one : all;
+  })();
 
   // A cancelled booking is not "mine" any more — it must leave the Book button
   // in place so the person can try again.
@@ -186,14 +214,14 @@ export function EventsScreen({ basePath }: { basePath: string }) {
           <SkeletonList count={2} />
         ) : error ? (
           <ErrorState error={error} onRetry={reload} />
-        ) : (data?.events.length ?? 0) === 0 ? (
+        ) : shown.length === 0 ? (
           <EmptyState
             icon="calendar-outline"
             title={t('event.none')}
             message={t('event.noneHelp')}
           />
         ) : (
-          data?.events.map((event) => {
+          shown.map((event) => {
             const mine = myBookingFor(event);
             const blocked = bookings.bookingBlockedReason(event, mine);
             const waitlist = bookings.wouldWaitlist(event);

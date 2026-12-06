@@ -372,7 +372,12 @@ export default function StudentHome() {
                         icon="ticket-outline"
                         size="sm"
                         variant={event.registration?.status === 'open' ? 'primary' : 'outline'}
-                        onPress={() => router.push('/(student)/events')}
+                        onPress={() =>
+                          router.push({
+                            pathname: '/(student)/events',
+                            params: { event: event.id },
+                          })
+                        }
                       />
                     }
                   />

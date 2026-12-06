@@ -124,7 +124,11 @@ export default function StudentCalendar() {
                         // other route to the booking form anywhere in the app.
                         onPress={
                           event.registration
-                            ? () => router.push('/(student)/events')
+                            ? () =>
+                              router.push({
+                                pathname: '/(student)/events',
+                                params: { event: event.id },
+                              })
                             : undefined
                         }
                         trailing={
@@ -134,7 +138,11 @@ export default function StudentCalendar() {
                               label={t('event.book')}
                               background={colors.accentSoft}
                               color={colors.accent}
-                              onPress={() => router.push('/(student)/events')}
+                              onPress={() =>
+                              router.push({
+                                pathname: '/(student)/events',
+                                params: { event: event.id },
+                              })}
                             />
                           ) : event.meetingUrl ? (
                             <IconButton
