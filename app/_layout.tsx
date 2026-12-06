@@ -10,6 +10,7 @@ import '@/i18n';
 // Imported for its side effect: it starts listening for the browser's one-tap
 // install offer, which fires once and early. See installService.
 import '@/services/installService';
+import { relieveStorage } from '@/utils/storageRelief';
 import { AuthProvider, useAuth } from '@/contexts/AuthContext';
 import { LanguageProvider, useLanguage } from '@/contexts/LanguageContext';
 import { OfflineBanner } from '@/components/shared/OfflineBanner';
@@ -245,6 +246,18 @@ function RootNavigator() {
     </RoleGate>
   );
 }
+
+/*
+ * Before React renders, and before Firebase Auth asks for somewhere to keep
+ * the session.
+ *
+ * At module scope on purpose. An app whose storage is full sits on loading
+ * placeholders because the session cannot be written, and a cleanup that runs
+ * inside a component has already missed the moment that matters. This is a
+ * synchronous pass over this app's own dead keys, wrapped so that a browser
+ * refusing storage altogether still starts.
+ */
+relieveStorage();
 
 export default function RootLayout() {
   useEffect(() => {
