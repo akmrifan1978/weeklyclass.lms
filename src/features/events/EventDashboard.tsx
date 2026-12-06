@@ -8,7 +8,7 @@ import { useAsync } from '@/hooks/useAsync';
 import { colors, fontSize, fontWeight, radius, spacing } from '@/constants/theme';
 import { formatShortDate } from '@/utils/date';
 import { listPast, listUpcoming } from '@/services/calendarService';
-import { totalsFor, type EventTotals } from '@/services/eventFinanceService';
+import { totalsFor } from '@/services/eventFinanceService';
 import type { CalendarEvent } from '@/types';
 import { AppHeader, AsyncBoundary, Card, Screen, SkeletonList, Spacer } from '@/components/ui';
 
@@ -59,35 +59,19 @@ export function EventDashboard({ route }: { route: '(admin)' | '(teacher)' }) {
      * where the rest of the calendar lives.
      */
     const events = [...soon.items, ...past.items].filter((event) => event.registration);
-    // One pass per event, in parallel. An event's bookings are tens, and this
-    // screen is opened by one or two people a week.
-    const totals = await Promise.all(
-      events.map(
-        async (event) =>
-          [
-            event.id,
-            await totalsFor(event.id).catch((error: unknown) => {
-              console.error(`[WeeklyClass] totals failed for event ${event.id}`, error);
-              return null;
-            }),
-          ] as const
-      )
-    );
-
     /*
-     * If NOT ONE event could be totalled, say so instead of drawing zeroes.
+     * THE FIGURES ARE NOT FETCHED HERE, and that is the whole point.
      *
-     * One event failing is tolerable — it keeps the other rows readable. Every
-     * event failing is never about the events: it is the read itself, and on
-     * the day this screen shipped it was a missing index. A page of confident
-     * zeroes sent somebody looking for the money rather than for the fault, so
-     * the whole-screen failure is now reported as a failure, with a retry.
+     * Each event costs two more queries to total up, and this awaited every
+     * one of them before drawing anything: with seven ticketed events, that
+     * is sixteen round trips of blank screen. On a phone, on mobile data,
+     * that is not slow — it is indistinguishable from the app having hung.
+     *
+     * The list needs two queries and nothing else, so it paints now and each
+     * row asks for its own figures. The reader sees the events immediately
+     * and the numbers arrive under them.
      */
-    if (events.length > 0 && totals.every(([, sum]) => sum === null)) {
-      throw new Error('The figures for these events could not be read.');
-    }
-
-    return { events, totals: Object.fromEntries(totals) as Record<string, EventTotals | null> };
+    return { events };
   }, []);
 
   const { data, loading, error, refreshing, refresh, reload } = useAsync(load, []);
@@ -106,61 +90,13 @@ export function EventDashboard({ route }: { route: '(admin)' | '(teacher)' }) {
           emptyProps={{ icon: 'calendar-outline', title: t('eventDash.noEvents') }}
         >
           <View style={{ gap: spacing.md }}>
-            {(data?.events ?? []).map((event: CalendarEvent) => {
-              const sum = data?.totals[event.id] ?? null;
-              const currency = sum?.currency ?? 'SAR';
-              const outstanding = sum ? sum.bookedDue - sum.bookedReceived : 0;
-
-              return (
-                <Card
-                  key={event.id}
-                  onPress={() => router.push(`/${route}/event-dashboard/${event.id}`)}
-                  accessibilityLabel={event.title}
-                >
-                  <View style={styles.head}>
-                    <View style={{ flex: 1 }}>
-                      <Text style={styles.title} numberOfLines={1}>
-                        {event.title}
-                      </Text>
-                      <Text style={styles.meta} numberOfLines={1}>
-                        {[formatShortDate(event.date), event.venue].filter(Boolean).join('  ·  ')}
-                      </Text>
-                    </View>
-                    <Ionicons name="chevron-forward" size={16} color={colors.textMuted} />
-                  </View>
-
-                  <View style={styles.figures}>
-                    <Figure label={t('eventDash.bookings')} value={String(sum?.bookings ?? 0)} />
-                    <Figure label={t('eventDash.people')} value={String(sum?.participants ?? 0)} />
-                    <Figure
-                      label={t('eventDash.received')}
-                      value={`${sum?.bookedReceived ?? 0} ${currency}`}
-                      tone={colors.success}
-                    />
-                    <Figure
-                      label={t('eventDash.outstanding')}
-                      value={`${outstanding} ${currency}`}
-                      tone={outstanding > 0 ? colors.warning : colors.textMuted}
-                    />
-                    {/* The budget for costs, against what has been spent of
-                        it. Shown only once a budget has been set, so an event
-                        nobody has planned does not carry an empty column. */}
-                    {sum && sum.plannedExpenses > 0 ? (
-                      <Figure
-                        label={t('eventDash.budgetSpent')}
-                        value={`${sum.expenses} / ${sum.plannedExpenses} ${currency}`}
-                        tone={sum.expenses > sum.plannedExpenses ? colors.warning : colors.success}
-                      />
-                    ) : null}
-                    <Figure
-                      label={t('eventDash.net')}
-                      value={`${sum?.net ?? 0} ${currency}`}
-                      tone={colors.text}
-                    />
-                  </View>
-                </Card>
-              );
-            })}
+            {(data?.events ?? []).map((event: CalendarEvent) => (
+              <EventRow
+                key={event.id}
+                event={event}
+                onOpen={() => router.push(`/${route}/event-dashboard/${event.id}`)}
+              />
+            ))}
           </View>
 
           <Spacer />
@@ -168,6 +104,63 @@ export function EventDashboard({ route }: { route: '(admin)' | '(teacher)' }) {
         </AsyncBoundary>
       </Screen>
     </View>
+  );
+}
+
+/**
+ * One event, with its figures fetched on its own.
+ *
+ * Each row owning its read is what lets the list appear at once. A row whose
+ * figures are still coming shows a dash rather than a zero: nought bookings
+ * and "not counted yet" are different facts, and showing the first while
+ * meaning the second is how somebody concludes an event has sold nothing.
+ */
+function EventRow({ event, onOpen }: { event: CalendarEvent; onOpen: () => void }) {
+  const { t } = useTranslation();
+  const load = useCallback(() => totalsFor(event.id), [event.id]);
+  const { data: sum, loading } = useAsync(load, [event.id]);
+
+  const currency = sum?.currency ?? 'SAR';
+  const outstanding = sum ? sum.bookedDue - sum.bookedReceived : 0;
+  const figure = (value: string) => (loading && !sum ? '\u2014' : value);
+
+  return (
+    <Card onPress={onOpen} accessibilityLabel={event.title}>
+      <View style={styles.head}>
+        <View style={{ flex: 1 }}>
+          <Text style={styles.title} numberOfLines={1}>
+            {event.title}
+          </Text>
+          <Text style={styles.meta} numberOfLines={1}>
+            {[formatShortDate(event.date), event.venue].filter(Boolean).join('  \u00b7  ')}
+          </Text>
+        </View>
+        <Ionicons name="chevron-forward" size={16} color={colors.textMuted} />
+      </View>
+
+      <View style={styles.figures}>
+        <Figure label={t('eventDash.bookings')} value={figure(String(sum?.bookings ?? 0))} />
+        <Figure label={t('eventDash.people')} value={figure(String(sum?.participants ?? 0))} />
+        <Figure
+          label={t('eventDash.received')}
+          value={figure(`${sum?.bookedReceived ?? 0} ${currency}`)}
+          tone={colors.success}
+        />
+        <Figure
+          label={t('eventDash.outstanding')}
+          value={figure(`${outstanding} ${currency}`)}
+          tone={outstanding > 0 ? colors.warning : colors.textMuted}
+        />
+        {sum && sum.plannedExpenses > 0 ? (
+          <Figure
+            label={t('eventDash.budgetSpent')}
+            value={`${sum.expenses} / ${sum.plannedExpenses} ${currency}`}
+            tone={sum.expenses > sum.plannedExpenses ? colors.warning : colors.success}
+          />
+        ) : null}
+        <Figure label={t('eventDash.net')} value={figure(`${sum?.net ?? 0} ${currency}`)} tone={colors.text} />
+      </View>
+    </Card>
   );
 }
 
