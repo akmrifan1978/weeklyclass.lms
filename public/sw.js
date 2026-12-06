@@ -140,7 +140,21 @@ self.addEventListener('install', (event) => {
         await Promise.all(
           scripts
             .map((tag) => tag.slice(5, -1))
-            .map((src) => cache.add(new Request(src, { cache: 'reload' })).catch(() => undefined))
+            /*
+             * NO `cache: 'reload'` HERE, and the difference is a megabyte.
+             *
+             * These filenames carry a content hash and are served immutable,
+             * so the browser's own cache holds exactly the right bytes — the
+             * page is fetching the very same file as this runs. `reload`
+             * bypasses that cache and goes to the network, which made every
+             * device download the whole bundle a SECOND time on every
+             * update, in parallel with the page it was already loading.
+             *
+             * The shell above keeps `reload` on purpose: it is small, it is
+             * served no-cache, and getting a stale one is the failure this
+             * whole worker exists to avoid.
+             */
+            .map((src) => cache.add(src).catch(() => undefined))
         );
       }
       await self.skipWaiting();

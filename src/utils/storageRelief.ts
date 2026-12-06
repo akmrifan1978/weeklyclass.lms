@@ -42,16 +42,23 @@ export function relieveStorage(): ReliefResult {
     if (!store) return nothing;
 
     const doomed: string[] = [];
-    let freed = 0;
 
     for (let i = 0; i < store.length; i += 1) {
       const key = store.key(i);
       if (!key) continue;
       if (!DEAD_PREFIXES.some((prefix) => key.startsWith(prefix))) continue;
       doomed.push(key);
-      // Counted before removal, while the value is still there to measure.
-      freed += (store.getItem(key)?.length ?? 0) + key.length;
     }
+
+    /*
+     * The keys are read, the VALUES are not.
+     *
+     * This first reported how many kilobytes it had freed, which meant
+     * reading every doomed value to measure it — up to three megabytes of
+     * synchronous string reads at startup, before React renders, to produce
+     * one line in a console nobody has open. The cleanup meant to make the
+     * app start faster was itself a freeze on the launch that ran it.
+     */
 
     for (const key of doomed) {
       try {
@@ -61,12 +68,9 @@ export function relieveStorage(): ReliefResult {
       }
     }
 
-    const result = { removed: doomed.length, freedKB: Math.round(freed / 1024) };
+    const result = { removed: doomed.length, freedKB: 0 };
     if (result.removed > 0) {
-      console.info(
-        `[WeeklyClass] freed ${result.freedKB} KB of browser storage ` +
-          `(${result.removed} stale entries)`
-      );
+      console.info(`[WeeklyClass] removed ${result.removed} stale storage entries`);
     }
     return result;
   } catch {
