@@ -1,3 +1,4 @@
+import { Platform } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 
 import { AppError } from '@/utils/errors';
@@ -29,6 +30,9 @@ const CACHE_PREFIX = '@weeklyclass/quran/v2/';
 const LEGACY_CACHE_PREFIX = '@weeklyclass/quran/';
 let purgeStarted = false;
 function purgeLegacyCache(): void {
+  // On the web there is a larger clean-up to do first: everything this file
+  // used to store there is now dead weight in a five-megabyte box.
+  reclaimWebStorage();
   if (purgeStarted) return;
   purgeStarted = true;
   void (async () => {
@@ -43,6 +47,36 @@ function purgeLegacyCache(): void {
     }
   })();
 }
+/**
+ * WHERE A SURAH IS KEPT, AND WHY NOT HERE ON THE WEB.
+ *
+ * AsyncStorage on web is `window.localStorage`: synchronous, on the main
+ * thread, and about five megabytes for the whole origin. The Qur'an with one
+ * translation is roughly three of them — Al-Baqarah alone is over two hundred
+ * kilobytes — so keeping it here filled the store, made every unrelated read
+ * slower (each one blocks the thread), and crowded out Firebase Auth, which
+ * keeps the signed-in session in the same five megabytes. Writes then began
+ * failing silently at the quota, so surahs were fetched again every time: an
+ * app that felt slower the more of the Qur'an you had saved.
+ *
+ * On the web the service worker already keeps these responses in Cache
+ * Storage, which is asynchronous, off the main thread and far larger. So the
+ * right cache is there already and this one is pure cost.
+ *
+ * Native keeps it: there AsyncStorage is SQLite, and none of the above holds.
+ */
+const DEVICE_CACHE = Platform.OS !== 'web';
+
+async function readCache(key: string): Promise<string | null> {
+  if (!DEVICE_CACHE) return null;
+  return AsyncStorage.getItem(key).catch(() => null);
+}
+
+function writeCache(key: string, value: unknown): void {
+  if (!DEVICE_CACHE) return;
+  void AsyncStorage.setItem(key, JSON.stringify(value)).catch(() => undefined);
+}
+
 const TIMEOUT_MS = 20_000;
 
 /** The Arabic edition. Uthmani script, which is what people expect to see. */
@@ -130,11 +164,11 @@ async function fetchJson<T>(path: string): Promise<T> {
 export async function listSurahs(): Promise<SurahSummary[]> {
   const cacheKey = `${CACHE_PREFIX}index`;
   purgeLegacyCache();
-  const cached = await AsyncStorage.getItem(cacheKey).catch(() => null);
+  const cached = await readCache(cacheKey);
   if (cached) return JSON.parse(cached) as SurahSummary[];
 
   const data = await fetchJson<SurahSummary[]>('/surah');
-  void AsyncStorage.setItem(cacheKey, JSON.stringify(data)).catch(() => undefined);
+  writeCache(cacheKey, data);
   return data;
 }
 
@@ -155,7 +189,7 @@ export async function getSurah(number: number, language: LanguageCode): Promise<
   const cacheKey = `${CACHE_PREFIX}${number}/${translationEdition ?? 'ar'}`;
 
   purgeLegacyCache();
-  const cached = await AsyncStorage.getItem(cacheKey).catch(() => null);
+  const cached = await readCache(cacheKey);
   if (cached) return JSON.parse(cached) as Surah;
 
   const editions = translationEdition
@@ -186,7 +220,7 @@ export async function getSurah(number: number, language: LanguageCode): Promise<
     })),
   };
 
-  void AsyncStorage.setItem(cacheKey, JSON.stringify(surah)).catch(() => undefined);
+  writeCache(cacheKey, surah);
   return surah;
 }
 
@@ -253,7 +287,7 @@ export async function getPage(
     options.audio ? 'a' : 'n'
   }`;
 
-  const cached = await AsyncStorage.getItem(cacheKey).catch(() => null);
+  const cached = await readCache(cacheKey);
   if (cached) return JSON.parse(cached) as QuranPage;
 
   const [arabic, translated] = await Promise.all([
@@ -292,7 +326,7 @@ export async function getPage(
     ayahs,
     surahs,
   };
-  void AsyncStorage.setItem(cacheKey, JSON.stringify(result)).catch(() => undefined);
+  writeCache(cacheKey, result);
   return result;
 }
 
@@ -307,14 +341,14 @@ export async function locateAyah(
   ayah: number
 ): Promise<{ page: number; juz: number }> {
   const cacheKey = `${CACHE_PREFIX}locate/${surah}:${ayah}`;
-  const cached = await AsyncStorage.getItem(cacheKey).catch(() => null);
+  const cached = await readCache(cacheKey);
   if (cached) return JSON.parse(cached) as { page: number; juz: number };
 
   const data = await fetchJson<{ page: number; juz: number }>(
     `/ayah/${surah}:${ayah}/${ARABIC_EDITION}`
   );
   const located = { page: data.page, juz: data.juz };
-  void AsyncStorage.setItem(cacheKey, JSON.stringify(located)).catch(() => undefined);
+  writeCache(cacheKey, located);
   return located;
 }
 
@@ -403,7 +437,7 @@ export interface JuzStart {
  */
 export async function juzStart(juz: number): Promise<JuzStart> {
   const cacheKey = `${CACHE_PREFIX}juz/${juz}`;
-  const cached = await AsyncStorage.getItem(cacheKey).catch(() => null);
+  const cached = await readCache(cacheKey);
   if (cached) return JSON.parse(cached) as JuzStart;
 
   const data = await fetchJson<{
@@ -423,7 +457,7 @@ export async function juzStart(juz: number): Promise<JuzStart> {
     ayah: first.numberInSurah,
     page: first.page,
   };
-  void AsyncStorage.setItem(cacheKey, JSON.stringify(start)).catch(() => undefined);
+  writeCache(cacheKey, start);
   return start;
 }
 
@@ -460,7 +494,7 @@ export async function getAyah(
   const translationEdition = TRANSLATIONS[language] ?? null;
   const cacheKey = `${CACHE_PREFIX}ayah/${surah}:${ayah}/${translationEdition ?? 'ar'}`;
 
-  const cached = await AsyncStorage.getItem(cacheKey).catch(() => null);
+  const cached = await readCache(cacheKey);
   if (cached) return JSON.parse(cached) as SingleAyah;
 
   const editions = translationEdition
@@ -485,7 +519,7 @@ export async function getAyah(
     translationSource: translationEdition ? TRANSLATION_SOURCE[translationEdition] : undefined,
   };
 
-  void AsyncStorage.setItem(cacheKey, JSON.stringify(result)).catch(() => undefined);
+  writeCache(cacheKey, result);
   return result;
 }
 
@@ -555,6 +589,27 @@ export async function downloadAll(
  */
 export async function downloadedCount(language: LanguageCode): Promise<number> {
   const edition = TRANSLATIONS[language] ?? 'ar';
+
+  /*
+   * On the web the surahs live in the service worker's cache, so that is
+   * where they have to be counted. Counting the old store would have shown
+   * nought out of a hundred and fourteen to somebody whose Qur'an was in fact
+   * fully downloaded, and sent them to download it again.
+   */
+  if (!DEVICE_CACHE) {
+    try {
+      if (typeof caches === 'undefined') return 0;
+      const cache = await caches.open('weeklyclass-scripture');
+      const keys = await cache.keys();
+      return keys.filter((request) => {
+        const url = request.url;
+        return url.includes('/surah/') && url.includes(edition);
+      }).length;
+    } catch {
+      return 0;
+    }
+  }
+
   try {
     const keys = await AsyncStorage.getAllKeys();
     return keys.filter(
@@ -563,4 +618,37 @@ export async function downloadedCount(language: LanguageCode): Promise<number> {
   } catch {
     return 0;
   }
+}
+
+/**
+ * Gives back the megabytes an earlier version of this file took.
+ *
+ * Surahs saved on the web before today are sitting in localStorage, filling a
+ * five-megabyte store that Firebase Auth also keeps the session in, and
+ * slowing every read of it. Nothing reads them any more, so they are removed
+ * once, quietly, the first time the Qur'an service is used.
+ *
+ * Only this app's own Qur'an keys, matched by prefix. Nothing else in that
+ * store belongs to this file and nothing else is touched.
+ */
+let reclaimStarted = false;
+export function reclaimWebStorage(): void {
+  if (DEVICE_CACHE || reclaimStarted) return;
+  reclaimStarted = true;
+  void (async () => {
+    try {
+      const keys = await AsyncStorage.getAllKeys();
+      const mine = keys.filter(
+        (key) => key.startsWith(CACHE_PREFIX) || key.startsWith(LEGACY_CACHE_PREFIX)
+      );
+      if (mine.length > 0) {
+        await AsyncStorage.multiRemove(mine);
+        console.info(
+          `[WeeklyClass] reclaimed ${mine.length} Qur'an entries from browser storage`
+        );
+      }
+    } catch {
+      // Housekeeping. Never worth failing a read over.
+    }
+  })();
 }
