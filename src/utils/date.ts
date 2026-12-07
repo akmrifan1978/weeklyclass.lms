@@ -194,12 +194,38 @@ export function monthLabel(isoMonth: string, locale = 'en'): string {
 }
 
 /**
+ * Where each age band begins and ends, in whole years.
+ *
+ * One table, used both to work a band out from a date of birth and to tell a
+ * participant which ages a band covers. Two copies of these numbers would
+ * drift apart, and the drift would show up as a price nobody can explain.
+ *
+ * `to: null` means the band has no upper edge.
+ */
+export const AGE_GROUP_YEARS: Record<AgeGroup, { from: number; to: number | null }> = {
+  infant: { from: 0, to: 4 },
+  child: { from: 5, to: 13 },
+  teenage: { from: 14, to: 22 },
+  adult: { from: 23, to: null },
+};
+
+/**
+ * A band's age range, short enough to sit beside its name in a form.
+ *
+ * Numerals only, deliberately: it reads the same in all four languages, so
+ * there is no wording here to translate and none to get wrong.
+ */
+export function ageRangeShort(group: AgeGroup): string {
+  const span = AGE_GROUP_YEARS[group];
+  return span.to === null ? `${span.from}+` : `${span.from}–${span.to}`;
+}
+
+/**
  * The age band somebody falls into, from their date of birth.
  *
- * The boundaries are the ones an organiser laying tables actually uses: an
- * infant sits on a lap, a child needs a seat and a smaller meal, a teenager
- * eats like an adult and is charged like one somewhere between. They are
- * deliberately stated here once rather than guessed at each booking form.
+ * The boundaries come from AGE_GROUP_YEARS rather than being written out a
+ * second time, so changing a band in one place changes it everywhere it is
+ * shown and everywhere it is charged.
  *
  * Null when there is no usable date — the caller decides what to do about it,
  * and defaulting silently to `adult` would quietly charge a four-year-old the
@@ -217,8 +243,8 @@ export function ageGroupFromDateOfBirth(dateOfBirth?: string | null): AgeGroup |
   if (monthDiff < 0 || (monthDiff === 0 && now.getDate() < born.getDate())) years -= 1;
 
   if (years < 0) return null;
-  if (years < 3) return 'infant';
-  if (years < 13) return 'child';
-  if (years < 18) return 'teenage';
+  if (years <= AGE_GROUP_YEARS.infant.to!) return 'infant';
+  if (years <= AGE_GROUP_YEARS.child.to!) return 'child';
+  if (years <= AGE_GROUP_YEARS.teenage.to!) return 'teenage';
   return 'adult';
 }
