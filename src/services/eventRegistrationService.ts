@@ -85,6 +85,21 @@ export function priceFor(
   return typeof banded === 'number' ? banded : (settings.price ?? 0);
 }
 
+/**
+ * Whether this event asks anybody for anything.
+ *
+ * Not simply `price > 0`. A base of zero with per-band amounts set is a real
+ * setup and a common one — children and infants free, adults contributing —
+ * and reading only the base amount called such an event free on its card
+ * while still asking its adults for money at the door.
+ */
+export function asksForContribution(settings: EventRegistrationSettings): boolean {
+  if ((settings.price ?? 0) > 0) return true;
+  const bands = settings.pricesByAgeGroup;
+  if (!bands) return false;
+  return Object.values(bands).some((amount) => (amount ?? 0) > 0);
+}
+
 /** The total for a party, at the prices in force now. */
 export function quote(
   settings: EventRegistrationSettings,

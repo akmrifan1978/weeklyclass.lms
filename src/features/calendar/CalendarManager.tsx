@@ -71,6 +71,17 @@ interface EventForm {
   takesBookings: boolean;
   registrationStatus: RegistrationStatus;
   capacity: string;
+
+  /**
+   * Whether this event asks for a contribution at all.
+   *
+   * Stated rather than inferred. It used to be whatever the amount happened to
+   * be — leave the box empty and the event went free, silently, with "Free" on
+   * its card and nothing collected. Choosing it out loud means an event cannot
+   * go free by omission, and an event that does ask cannot be saved without an
+   * amount.
+   */
+  contributionMode: 'free' | 'contribution';
   price: string;
   currency: string;
 
@@ -113,6 +124,7 @@ const EMPTY: EventForm = {
   takesBookings: false,
   registrationStatus: 'openingSoon',
   capacity: '',
+  contributionMode: 'free',
   price: '',
   currency: 'SAR',
   bandedPricing: false,
@@ -281,6 +293,11 @@ export function CalendarManager({ classScope }: { classScope?: string[] }) {
 
             : '',
 
+        contributionMode:
+          (event.registration?.price ?? 0) > 0 || event.registration?.pricesByAgeGroup
+            ? 'contribution'
+            : 'free',
+
         price: event.registration?.price ? String(event.registration.price) : '',
 
         currency: event.registration?.currency ?? 'SAR',
@@ -297,6 +314,19 @@ export function CalendarManager({ classScope }: { classScope?: string[] }) {
         if (!form.date) errors.date = 'validation.fieldRequired';
         if (!form.startTime) errors.startTime = 'validation.fieldRequired';
         if (!form.endTime) errors.endTime = 'validation.fieldRequired';
+        /*
+          An event that asks for a contribution has to say how much. Either a
+          single amount, or — with per-band amounts on — at least one band
+          above zero, which is how "children free, adults contribute" is set
+          up and is a perfectly good answer to the question.
+        */
+        if (form.takesBookings && form.contributionMode === 'contribution') {
+          const bandSet =
+            form.bandedPricing && AGE_GROUPS.some((g) => Number(form.prices[g]) > 0);
+          if (!(Number(form.price) > 0) && !bandSet) {
+            errors.price = 'event.amountInvalid';
+          }
+        }
         return Object.keys(errors).length ? errors : null;
       }}
       onSave={async (form, existing) => {
@@ -331,17 +361,22 @@ export function CalendarManager({ classScope }: { classScope?: string[] }) {
                   // Empty means no limit, which is different from a limit of
                   // zero — one accepts everybody, the other nobody.
                   capacity: form.capacity.trim() ? Number(form.capacity) : null,
-                  price: Number(form.price) || 0,
+                  price:
+                    form.contributionMode === 'contribution' ? Number(form.price) || 0 : 0,
                   currency: form.currency.trim() || 'SAR',
                   // Undefined rather than an empty map when banded pricing is
                   // off, so `priceFor` falls straight through to the base price
                   // instead of reading four zeroes as "free for everyone".
-                  pricesByAgeGroup: form.bandedPricing
-                    ? bandsFromForm(form.prices)
-                    : undefined,
+                  pricesByAgeGroup:
+                    form.contributionMode === 'contribution' && form.bandedPricing
+                      ? bandsFromForm(form.prices)
+                      : undefined,
                   referenceLabel: form.referenceLabel.trim() || null,
                   whatsappLink: whatsappGroupLink(form.whatsappLink).link,
-                  hideAmount: form.hideAmount,
+                  // Nothing to hide on a free event, and a flag left set
+                  // would quietly suppress the "Free" chip if the event later
+                  // started asking for something.
+                  hideAmount: form.contributionMode === 'contribution' && form.hideAmount,
                   /*
                    * Carried over, not rebuilt.
                    *
@@ -569,71 +604,97 @@ export function CalendarManager({ classScope }: { classScope?: string[] }) {
                 icon="people-outline"
                 hint={t('event.capacityHint')}
               />
-              <View style={{ flexDirection: 'row', gap: 12 }}>
-                <TextField
-                  label={t('event.price')}
-                  value={form.price}
-                  onChangeText={(v) => set('price', v.replace(/[^0-9.]/g, ''))}
-                  keyboardType="decimal-pad"
-                  icon="pricetag-outline"
-                  hint={t('event.priceHint')}
-                  containerStyle={{ flex: 2 }}
-                />
-                <TextField
-                  label={t('event.currency')}
-                  value={form.currency}
-                  onChangeText={(v) => set('currency', v.toUpperCase().slice(0, 5))}
-                  autoCapitalize="characters"
-                  containerStyle={{ flex: 1 }}
-                />
-              </View>
-
               {/*
-                A different price per age band. Children and infants usually pay
-                less or nothing, and an organiser who cannot say so here ends up
-                collecting the difference by hand at the door.
+                Contribution or free, said out loud.
+
+                Every field below this one is about an amount, so on a free
+                event there is nothing beneath it to fill in and all of it
+                goes. Leaving four empty boxes on screen invites somebody to
+                put a number in one of them and wonder later why a free event
+                started charging.
               */}
-              <ToggleRow
-                label={t('event.bandedPricing')}
-                description={t('event.bandedPricingHint')}
-                value={form.bandedPricing}
-                onValueChange={(v) => set('bandedPricing', v)}
+              <ChipGroup<'contribution' | 'free'>
+                options={[
+                  { value: 'contribution', label: t('event.contribution') },
+                  { value: 'free', label: t('event.free') },
+                ]}
+                value={form.contributionMode}
+                onChange={(v) => set('contributionMode', v)}
+                style={{ marginBottom: 12 }}
               />
 
-              {/*
-                Keeping the figure off the participant's screen. The price
-                above still applies and is still counted; this decides only
-                whether the person booking is shown it.
-              */}
-              <ToggleRow
-                label={t('event.hideAmount')}
-                description={t('event.hideAmountHint')}
-                value={form.hideAmount}
-                onValueChange={(v) => set('hideAmount', v)}
-              />
-
-              {form.bandedPricing ? (
-                <View style={{ gap: 0 }}>
-                  {AGE_GROUPS.map((group) => (
+              {form.contributionMode === 'contribution' ? (
+                <>
+                  <View style={{ flexDirection: 'row', gap: 12 }}>
                     <TextField
-                      key={group}
-                      label={`${t(`event.age_${group}`)} (${ageRangeShort(group)})`}
-                      value={form.prices[group]}
-                      onChangeText={(v) =>
-                        set('prices', {
-                          ...form.prices,
-                          [group]: v.replace(/[^0-9.]/g, ''),
-                        })
-                      }
+                      label={t('event.price')}
+                      value={form.price}
+                      onChangeText={(v) => set('price', v.replace(/[^0-9.]/g, ''))}
                       keyboardType="decimal-pad"
                       icon="pricetag-outline"
-                      // Blank means "same as the base price", which is how an
-                      // organiser sets only the infant price without having to
-                      // retype the other three.
-                      placeholder={form.price || '0'}
+                      hint={t('event.priceHint')}
+                      error={errors.price}
+                      required={!form.bandedPricing}
+                      containerStyle={{ flex: 2 }}
                     />
-                  ))}
-                </View>
+                    <TextField
+                      label={t('event.currency')}
+                      value={form.currency}
+                      onChangeText={(v) => set('currency', v.toUpperCase().slice(0, 5))}
+                      autoCapitalize="characters"
+                      containerStyle={{ flex: 1 }}
+                    />
+                  </View>
+
+                  {/*
+                    A different amount per age band. Children and infants
+                    usually contribute less or nothing, and an organiser who
+                    cannot say so here ends up collecting the difference by
+                    hand at the door.
+                  */}
+                  <ToggleRow
+                    label={t('event.bandedPricing')}
+                    description={t('event.bandedPricingHint')}
+                    value={form.bandedPricing}
+                    onValueChange={(v) => set('bandedPricing', v)}
+                  />
+
+                  {/*
+                    Keeping the figure off the participant's screen. The amount
+                    above still applies and is still counted; this decides only
+                    whether the person booking is shown it.
+                  */}
+                  <ToggleRow
+                    label={t('event.hideAmount')}
+                    description={t('event.hideAmountHint')}
+                    value={form.hideAmount}
+                    onValueChange={(v) => set('hideAmount', v)}
+                  />
+
+                  {form.bandedPricing ? (
+                    <View style={{ gap: 0 }}>
+                      {AGE_GROUPS.map((group) => (
+                        <TextField
+                          key={group}
+                          label={`${t(`event.age_${group}`)} (${ageRangeShort(group)})`}
+                          value={form.prices[group]}
+                          onChangeText={(v) =>
+                            set('prices', {
+                              ...form.prices,
+                              [group]: v.replace(/[^0-9.]/g, ''),
+                            })
+                          }
+                          keyboardType="decimal-pad"
+                          icon="pricetag-outline"
+                          // Blank means "same as the amount above", which is
+                          // how an organiser sets only the infant amount
+                          // without having to retype the other three.
+                          placeholder={form.price || '0'}
+                        />
+                      ))}
+                    </View>
+                  ) : null}
+                </>
               ) : null}
 
               <TextField
