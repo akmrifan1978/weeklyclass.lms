@@ -141,7 +141,7 @@ export function EventsScreen({
        * seconds is not telling them. That case gets a dialog they have to
        * close. Everything else keeps the toast it had.
        */
-      if (booking.registration?.hideAmount === true && !promoCode) {
+      if (booking.registration && bookings.hidesAmount(booking.registration) && !promoCode) {
         setConfirmedTitle(booking.title);
       } else {
         // A free place is worth saying out loud: somebody who used a code
@@ -289,7 +289,7 @@ export function EventsScreen({
                               this line either — it is replaced by the same
                               thing the confirmation says: speak to the
                               organiser. */}
-                          {event.registration?.hideAmount === true
+                          {event.registration && bookings.hidesAmount(event.registration)
                             ? t('event.contributionPending')
                             : bookings.outstandingOn(mine) > 0
                               ? t('event.awaitingPaymentLine', {

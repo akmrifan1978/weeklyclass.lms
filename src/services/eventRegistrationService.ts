@@ -94,10 +94,36 @@ export function priceFor(
  * while still asking its adults for money at the door.
  */
 export function asksForContribution(settings: EventRegistrationSettings): boolean {
+  // Said outright by the organiser. Checked first, because an event may ask
+  // for a contribution whose figure is settled with each family and never
+  // entered here.
+  if (settings.contributionRequired === true) return true;
+  return hasFigure(settings);
+}
+
+/** Whether any amount at all has been entered for this event. */
+export function hasFigure(settings: EventRegistrationSettings): boolean {
   if ((settings.price ?? 0) > 0) return true;
   const bands = settings.pricesByAgeGroup;
   if (!bands) return false;
   return Object.values(bands).some((amount) => (amount ?? 0) > 0);
+}
+
+/**
+ * Whether the participant's side of the app shows no figures for this event.
+ *
+ * Two ways to arrive here, and they deserve the same treatment. The organiser
+ * may have an amount and have chosen to keep it to himself; or there may be no
+ * amount to show, because this is an event whose contribution is allocated per
+ * family and settled in person.
+ *
+ * In both cases a zero in place of the total would read as free, which is the
+ * opposite of what is being asked. A free event is not either of these: it has
+ * nothing to hide and nothing owing.
+ */
+export function hidesAmount(settings: EventRegistrationSettings): boolean {
+  if (settings.hideAmount === true) return true;
+  return settings.contributionRequired === true && !hasFigure(settings);
 }
 
 /** The total for a party, at the prices in force now. */

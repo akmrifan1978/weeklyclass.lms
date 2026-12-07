@@ -513,6 +513,21 @@ export interface EventRegistrationSettings {
    * decides what is displayed to the person booking, never what is recorded.
    */
   hideAmount?: boolean;
+  /**
+   * Whether this event asks for a contribution at all.
+   *
+   * Stated by the organiser rather than guessed from the amount, because the
+   * amount is optional: plenty of gatherings ask each family to contribute
+   * what was allocated to them, and that figure is settled face to face and
+   * never typed in here.
+   *
+   * So an event can ask for a contribution and hold no number, and reading
+   * `price == 0` as "free" would put a Free badge on exactly that event.
+   *
+   * Absent on every event saved before this existed, which is why nothing
+   * reads it on its own: `asksForContribution` falls back to the amounts.
+   */
+  contributionRequired?: boolean;
 }
 
 /**

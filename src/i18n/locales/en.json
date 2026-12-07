@@ -1439,7 +1439,7 @@
     "capacity": "Places available",
     "capacityHint": "Leave empty for no limit",
     "price": "Contribution per participant",
-    "priceHint": "Must be more than 0",
+    "priceHint": "Optional. Leave it empty if the amount is settled with each family instead.",
     "currency": "Currency",
     "statusLabel": "Registration status",
     "age_infant": "Infant",
