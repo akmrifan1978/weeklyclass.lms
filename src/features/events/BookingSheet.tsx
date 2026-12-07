@@ -5,7 +5,7 @@ import { useTranslation } from 'react-i18next';
 
 import { useAuth } from '@/contexts/AuthContext';
 import { brand, colors, fontSize, fontWeight, radius, spacing } from '@/constants/theme';
-import { ageGroupFromDateOfBirth } from '@/utils/date';
+import { ageGroupFromDateOfBirth, ageRangeShort } from '@/utils/date';
 import * as bookings from '@/services/eventRegistrationService';
 import * as promoService from '@/services/promoCodeService';
 import { AGE_GROUPS, type AgeGroup, type CalendarEvent, type Gender } from '@/types';
@@ -121,8 +121,19 @@ export function BookingSheet({
    */
   const hideAmount = settings?.hideAmount === true;
 
+  /*
+    The band name is the label and the ages it covers are the description, so
+    the open list reads "Child / 5-13 years" while the closed field still shows
+    just "Child" and fits the narrow column it sits in. Nobody choosing a band
+    for a thirteen-year-old should have to guess where the boundary falls.
+  */
   const ageOptions = useMemo<Option<AgeGroup>[]>(
-    () => AGE_GROUPS.map((g) => ({ value: g, label: t(`event.age_${g}`) })),
+    () =>
+      AGE_GROUPS.map((g) => ({
+        value: g,
+        label: t(`event.age_${g}`),
+        description: t(`event.ageRange_${g}`),
+      })),
     [t]
   );
   const genderOptions = useMemo<Option<Gender>[]>(
@@ -226,8 +237,14 @@ export function BookingSheet({
           <View style={styles.ageChip}>
             <Text style={styles.ageText}>{t(`event.age_${selfAge}`)}</Text>
             {/* The band still shows — it says who the place is for — but not
-                what that band costs. */}
-            {hideAmount ? null : <Text style={styles.agePrice}>{priceLabel(selfAge)}</Text>}
+                what that band costs. The ages come with it: this band was
+                worked out from a date of birth rather than chosen, and a
+                figure somebody cannot account for is one he will query. */}
+            <Text style={styles.agePrice}>
+              {[ageRangeShort(selfAge), hideAmount ? '' : priceLabel(selfAge)]
+                .filter(Boolean)
+                .join(' · ')}
+            </Text>
           </View>
         )}
       </View>
@@ -342,7 +359,9 @@ export function BookingSheet({
         <View style={styles.priceTable}>
           {AGE_GROUPS.map((group) => (
             <View key={group} style={styles.priceLine}>
-              <Text style={styles.priceGroup}>{t(`event.age_${group}`)}</Text>
+              <Text style={styles.priceGroup}>
+                {t(`event.age_${group}`)} <Text style={styles.priceAges}>{ageRangeShort(group)}</Text>
+              </Text>
               <Text style={styles.priceValue}>{priceLabel(group)}</Text>
             </View>
           ))}
@@ -484,6 +503,7 @@ const styles = StyleSheet.create({
   },
   priceLine: { flexDirection: 'row', justifyContent: 'space-between', paddingVertical: 2 },
   priceGroup: { fontSize: fontSize.xs, color: colors.textSecondary },
+  priceAges: { color: colors.textMuted },
   priceValue: { fontSize: fontSize.xs, color: colors.text, fontWeight: fontWeight.semibold },
   totalRow: {
     flexDirection: 'row',

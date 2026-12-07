@@ -5,7 +5,13 @@ import { useTranslation } from 'react-i18next';
 
 import { useAuth } from '@/contexts/AuthContext';
 import { useAsync } from '@/hooks/useAsync';
-import { combineDateTime, formatShortDate, formatTimeRange, toISODate } from '@/utils/date';
+import {
+  ageRangeShort,
+  combineDateTime,
+  formatShortDate,
+  formatTimeRange,
+  toISODate,
+} from '@/utils/date';
 import { matchesSearch } from '@/utils/format';
 import {
   deleteEvent,
@@ -611,7 +617,7 @@ export function CalendarManager({ classScope }: { classScope?: string[] }) {
                   {AGE_GROUPS.map((group) => (
                     <TextField
                       key={group}
-                      label={t(`event.age_${group}`)}
+                      label={`${t(`event.age_${group}`)} (${ageRangeShort(group)})`}
                       value={form.prices[group]}
                       onChangeText={(v) =>
                         set('prices', {
