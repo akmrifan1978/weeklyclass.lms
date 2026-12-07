@@ -63,7 +63,15 @@ export function EventsScreen({
   const [confirmDelete, setConfirmDelete] = useState<CalendarEvent | null>(null);
   const [busy, setBusy] = useState(false);
   /** The event just booked, when its confirmation has to be read and closed. */
-  const [confirmedTitle, setConfirmedTitle] = useState<string | null>(null);
+  /**
+   * What to say once a booking is in.
+   *
+   * The paragraphs are worked out at the moment of booking rather than in the
+   * dialog, because that is where the event and the party are both in hand.
+   */
+  const [confirmed, setConfirmed] = useState<{ title: string; lines: string[] } | null>(
+    null
+  );
 
   const load = useCallback(async () => {
     // A guest is shown the public schedule instead — see GuestEventsList. The
@@ -134,20 +142,41 @@ export function EventsScreen({
     try {
       await bookings.book(booking, party, user, reference, promoCode || null);
       /*
-       * A toast is the wrong shape for this one message.
+       * A dialog rather than a toast, and it says what THIS event asks for.
        *
-       * Where the amount is hidden, the only way somebody learns what to pay
-       * is by being told to ask — and a line that slides away after three
-       * seconds is not telling them. That case gets a dialog they have to
-       * close. Everything else keeps the toast it had.
+       * Three events, three different things to tell somebody who has just
+       * booked, and a line that slides away after three seconds tells them
+       * none of it. The rule is the same one the card uses: if the card shows
+       * a figure, so does this; if the event asks for a contribution without
+       * naming a figure, it says who to ask; if it asks for nothing, it says
+       * nothing about money at all.
        */
-      if (booking.registration && bookings.hidesAmount(booking.registration) && !promoCode) {
-        setConfirmedTitle(booking.title);
-      } else {
+      const settings = booking.registration;
+      const lines: string[] = [];
+
+      if (promoCode) {
         // A free place is worth saying out loud: somebody who used a code
         // should see that it worked, not just that a booking was made.
-        toast.success(t(promoCode ? 'promo.bookedFree' : 'event.booked'));
+        lines.push(t('promo.bookedFree'));
+      } else if (settings && bookings.asksForContribution(settings)) {
+        const named = party.filter((person) => person.name.trim().length > 0);
+        const owed = bookings.quote(settings, named);
+        if (!bookings.hidesAmount(settings) && owed > 0) {
+          // The figure is known and this event shows it, so there is nothing
+          // to go and ask: the amount, and who collects it.
+          lines.push(t('event.totalDue', { amount: owed, currency: settings.currency }));
+          lines.push(t('event.payNote'));
+        } else {
+          // No figure on this side of the app, so the only way the person
+          // learns what to contribute is by being told to ask.
+          lines.push(t('event.bookingPendingBody'));
+        }
+      } else {
+        lines.push(t('event.booked'));
       }
+
+      lines.push(t('event.jazakallah'));
+      setConfirmed({ title: booking.title, lines });
       setBooking(null);
       void reload();
     } catch (err) {
@@ -356,13 +385,13 @@ export function EventsScreen({
           it, because the full name of a gathering is longer than a sentence
           can carry and still read well. */}
       <ConfirmDialog
-        visible={Boolean(confirmedTitle)}
+        visible={Boolean(confirmed)}
         title={t('event.bookingPendingTitle')}
-        message={`${confirmedTitle ?? ''}\n\n${t('event.bookingPendingBody')}\n\n${t('event.jazakallah')}`}
+        message={[confirmed?.title ?? '', ...(confirmed?.lines ?? [])].join('\n\n')}
         confirmLabel={t('common.ok')}
         acknowledge
-        onConfirm={() => setConfirmedTitle(null)}
-        onCancel={() => setConfirmedTitle(null)}
+        onConfirm={() => setConfirmed(null)}
+        onCancel={() => setConfirmed(null)}
       />
 
       <CrashBoundary where="ticket">
