@@ -74,7 +74,9 @@ export function TicketSheet({
    * door, so that one stays. The statement is nothing but figures, so it
    * cannot survive the amount being hidden.
    */
-  const hideAmount = event?.registration?.hideAmount === true;
+  const hideAmount = event?.registration
+    ? bookings.hidesAmount(event.registration)
+    : false;
 
   /*
    * A QR code is a ticket, so it waits until there is one.

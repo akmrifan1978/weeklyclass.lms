@@ -294,7 +294,9 @@ export function CalendarManager({ classScope }: { classScope?: string[] }) {
             : '',
 
         contributionMode:
-          (event.registration?.price ?? 0) > 0 || event.registration?.pricesByAgeGroup
+          event.registration?.contributionRequired === true ||
+          (event.registration?.price ?? 0) > 0 ||
+          event.registration?.pricesByAgeGroup
             ? 'contribution'
             : 'free',
 
@@ -314,19 +316,6 @@ export function CalendarManager({ classScope }: { classScope?: string[] }) {
         if (!form.date) errors.date = 'validation.fieldRequired';
         if (!form.startTime) errors.startTime = 'validation.fieldRequired';
         if (!form.endTime) errors.endTime = 'validation.fieldRequired';
-        /*
-          An event that asks for a contribution has to say how much. Either a
-          single amount, or — with per-band amounts on — at least one band
-          above zero, which is how "children free, adults contribute" is set
-          up and is a perfectly good answer to the question.
-        */
-        if (form.takesBookings && form.contributionMode === 'contribution') {
-          const bandSet =
-            form.bandedPricing && AGE_GROUPS.some((g) => Number(form.prices[g]) > 0);
-          if (!(Number(form.price) > 0) && !bandSet) {
-            errors.price = 'event.amountInvalid';
-          }
-        }
         return Object.keys(errors).length ? errors : null;
       }}
       onSave={async (form, existing) => {
@@ -377,6 +366,7 @@ export function CalendarManager({ classScope }: { classScope?: string[] }) {
                   // would quietly suppress the "Free" chip if the event later
                   // started asking for something.
                   hideAmount: form.contributionMode === 'contribution' && form.hideAmount,
+                  contributionRequired: form.contributionMode === 'contribution',
                   /*
                    * Carried over, not rebuilt.
                    *
@@ -633,8 +623,6 @@ export function CalendarManager({ classScope }: { classScope?: string[] }) {
                       keyboardType="decimal-pad"
                       icon="pricetag-outline"
                       hint={t('event.priceHint')}
-                      error={errors.price}
-                      required={!form.bandedPricing}
                       containerStyle={{ flex: 2 }}
                     />
                     <TextField

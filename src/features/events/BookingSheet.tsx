@@ -119,7 +119,7 @@ export function BookingSheet({
    * Read from the event, so it is one organiser's decision about one event
    * rather than a setting somebody has to remember everywhere.
    */
-  const hideAmount = settings?.hideAmount === true;
+  const hideAmount = settings ? bookings.hidesAmount(settings) : false;
 
   /*
     The band name is the label and the ages it covers are the description, so
