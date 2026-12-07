@@ -32,6 +32,12 @@ export function EventCard({
   const registration = event.registration;
   const remaining = registrations.seatsRemaining(event);
   const full = registrations.isFull(event);
+  // A base amount of zero with per-band amounts set is still an event
+  // that asks for something, so the chip cannot be decided on the base
+  // amount alone.
+  const asksForMoney = registration
+    ? registrations.asksForContribution(registration)
+    : false;
 
   // One colour, two jobs: it fills the dot and tints the text. Handing the same
   // style to both painted the label green on green and swallowed it, so the
@@ -61,14 +67,18 @@ export function EventCard({
           <Text style={styles.title} numberOfLines={2}>
             {event.title}
           </Text>
-          {/* "Paid" is itself a statement about money, so it goes when the
-              organiser has chosen to keep the cost off this screen. "Free"
-              stays: a free event has nothing to withhold, and saying so is
-              the opposite of a price. */}
-          {registration && !(registration.hideAmount === true && registration.price > 0) ? (
-            <View style={registration.price > 0 ? styles.paidChip : styles.freeChip}>
-              <Text style={registration.price > 0 ? styles.paidText : styles.freeText}>
-                {t(registration.price > 0 ? 'event.paid' : 'event.free')}
+          {/* "Contribution" is itself a statement about money, so it goes
+              when the organiser has chosen to keep the amount off this screen.
+              "Free" stays: a free event has nothing to withhold, and saying so
+              is the opposite of an amount.
+
+              It used to read "Paid", which everywhere else in this app means a
+              booking has been settled — so somebody looking at an event he had
+              not booked could read it as "nothing to pay". */}
+          {registration && !(registration.hideAmount === true && asksForMoney) ? (
+            <View style={asksForMoney ? styles.paidChip : styles.freeChip}>
+              <Text style={asksForMoney ? styles.paidText : styles.freeText}>
+                {t(asksForMoney ? 'event.contribution' : 'event.free')}
               </Text>
             </View>
           ) : null}
