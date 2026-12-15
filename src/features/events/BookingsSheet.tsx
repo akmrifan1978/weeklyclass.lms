@@ -102,7 +102,10 @@ export function BookingsSheet({
     try {
       await saveTextFile(
         safeFilename(`${event?.title ?? 'event'}-attendees`, 'csv'),
-        bookings.toCsv(rows)
+        // The sheet follows the screen: an event that keeps its
+        // contribution private does not hand the figures out in a
+        // spreadsheet either.
+        bookings.toCsv(rows, () => !showAmounts)
       );
       toast.success(t('event.exported', { count: rows.length }));
     } catch (err) {

@@ -1121,7 +1121,22 @@ export async function deleteAllForEvent(
  * library — a spreadsheet writer would add a megabyte to the bundle to produce
  * a file that opens the same way.
  */
-export function toCsv(rows: EventRegistration[]): string {
+export function toCsv(
+  rows: EventRegistration[],
+  /**
+   * Which rows must leave their figures behind.
+   *
+   * A predicate rather than a flag because this sheet is also produced across
+   * every event at once, where one event may keep its contribution private
+   * and the next may not. Where EVERY row is private the columns go entirely;
+   * where only some are, the columns stay and those cells are left empty, so
+   * one sheet still has one shape.
+   */
+  hideAmountFor?: (row: EventRegistration) => boolean
+): string {
+  const hidden = (row: EventRegistration) => hideAmountFor?.(row) === true;
+  const hideAll = rows.length > 0 && rows.every(hidden);
+
   // One row per PERSON, not per booking. An organiser printing a list at the
   // door needs every name; a row saying "Rifan, 4 seats" makes them ask who the
   // other three are.
@@ -1138,15 +1153,19 @@ export function toCsv(rows: EventRegistration[]): string {
     'Participant',
     'Gender',
     'Age group',
-    'Price',
-    'Currency',
-    // Three columns where there was one. "Paid: No" was the same answer for a
-    // family who had paid half and one who had paid nothing, and said nothing
-    // at all about money handed back on a cancellation.
-    'Payment',
-    'Received',
-    'Refunded',
-    'Outstanding',
+    ...(hideAll
+      ? []
+      : [
+          'Price',
+          'Currency',
+          // Three columns where there was one. "Paid: No" was the same answer
+          // for a family who had paid half and one who had paid nothing, and
+          // said nothing at all about money handed back on a cancellation.
+          'Payment',
+          'Received',
+          'Refunded',
+          'Outstanding',
+        ]),
     'Status',
     'Booked at',
   ];
@@ -1183,14 +1202,20 @@ export function toCsv(rows: EventRegistration[]): string {
         person.name,
         person.gender,
         person.ageGroup,
-        person.price,
-        row.currency,
-        // On the first line of a booking only, so a family reads as a block
-        // rather than repeating one payment against every name.
-        index === 0 ? paymentStateOf(row) : '',
-        index === 0 ? receivedOn(row) : '',
-        index === 0 ? refundedOn(row) || '' : '',
-        index === 0 ? outstandingOn(row) : '',
+        ...(hideAll
+          ? []
+          : hidden(row)
+            ? ['', '', '', '', '', '']
+            : [
+                person.price,
+                row.currency,
+                // On the first line of a booking only, so a family reads as a
+                // block rather than repeating one payment against every name.
+                index === 0 ? paymentStateOf(row) : '',
+                index === 0 ? receivedOn(row) : '',
+                index === 0 ? refundedOn(row) || '' : '',
+                index === 0 ? outstandingOn(row) : '',
+              ]),
         index === 0 ? row.status : '',
         index === 0 ? toDateString(row.createdAt) : '',
       ]
