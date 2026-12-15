@@ -5,7 +5,7 @@ import { useTranslation } from 'react-i18next';
 import { useAuth } from '@/contexts/AuthContext';
 import { useToast } from '@/contexts/ToastContext';
 import { useAsync } from '@/hooks/useAsync';
-import { colors, fontSize, spacing } from '@/constants/theme';
+import { colors, fontSize, radius, spacing } from '@/constants/theme';
 import { friendlyMessage } from '@/utils/errors';
 import { saveTextFile, safeFilename } from '@/utils/download';
 import * as calendar from '@/services/calendarService';
@@ -312,10 +312,30 @@ export function EventsScreen({
                         />
                       </>
                     ) : mine ? (
-                      // Confirmed means there is a ticket to show. Pending means
-                      // the organiser has not decided yet, and saying so plainly
-                      // is better than a button that opens a half-ticket.
-                      mine.status === 'confirmed' ? (
+                      <>
+                        {/*
+                          The registration number, on the card as well.
+
+                          This is where somebody looks when they want to know
+                          where they stand, and until now the card was the one
+                          place their own booking appeared without it - the
+                          number was on the ticket, which a person waiting to
+                          settle their contribution cannot open yet. Shown for
+                          every state of their booking, since the number is
+                          theirs from the moment they register, not from the
+                          moment they are approved.
+                        */}
+                        {mine.serial ? (
+                          <View style={styles.serialTag}>
+                            <Text style={styles.serialText}>#{mine.serial}</Text>
+                          </View>
+                        ) : null}
+
+                        {/* Confirmed means there is a ticket to show. Pending
+                            means the organiser has not decided yet, and saying
+                            so plainly is better than a button that opens a
+                            half-ticket. */}
+                        {mine.status === 'confirmed' ? (
                         <Button
                           label={t('event.viewTicket')}
                           icon="ticket-outline"
@@ -347,11 +367,12 @@ export function EventsScreen({
                                 })
                               : t('event.paidAwaitingTicket')}
                         </Text>
-                      ) : (
-                        <Text style={styles.awaiting}>
-                          {t('event.awaitingDecision', { seats: mine.seats })}
-                        </Text>
-                      )
+                        ) : (
+                          <Text style={styles.awaiting}>
+                            {t('event.awaitingDecision', { seats: mine.seats })}
+                          </Text>
+                        )}
+                      </>
                     ) : blocked ? (
                       <Text style={styles.blocked}>{t(blocked)}</Text>
                     ) : (
@@ -455,6 +476,16 @@ const styles = StyleSheet.create({
   toolbar: { flexDirection: 'row', justifyContent: 'flex-end', marginBottom: spacing.md },
   booked: { fontSize: fontSize.sm, color: colors.success, fontWeight: '600' },
   awaiting: { fontSize: fontSize.sm, color: colors.warning, fontWeight: '600' },
+  // A quiet pill, not a chip in the event's colours: it sits beside buttons
+  // and a warning line, and it must not compete with either.
+  serialTag: {
+    backgroundColor: colors.surfaceMuted,
+    borderRadius: radius.sm,
+    paddingHorizontal: spacing.sm,
+    paddingVertical: 4,
+    alignSelf: 'center',
+  },
+  serialText: { fontSize: fontSize.sm, color: colors.textMuted, fontWeight: '700' },
   blocked: { fontSize: fontSize.sm, color: colors.textMuted },
   total: { fontSize: fontSize.md, color: colors.text, fontWeight: '700', marginBottom: spacing.md },
   payNote: { fontSize: fontSize.xs, color: colors.textMuted, lineHeight: 16 },
