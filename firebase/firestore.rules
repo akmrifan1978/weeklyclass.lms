@@ -926,6 +926,14 @@ service cloud.firestore {
       //
       // Confirming says a place is held, not that money arrived — `paid` is a
       // separate field and no booking may set it for itself.
+      //
+      // `awaitingPayment` is allowed on exactly the same terms as `confirmed`,
+      // and it is the WEAKER of the two: the place is held and no ticket is
+      // issued. The app writes it whenever the event asks for a contribution,
+      // and the rules refusing it meant that with approval switched off, a
+      // booking for a priced event was rejected here with no sensible reason
+      // to show the person. `paid == false` above still holds for it, so this
+      // grants no booking a ticket and no booking a payment.
       allow create: if isSignedIn()
                     && request.resource.data.userId == request.auth.uid
                     && request.resource.data.seats is int
@@ -934,7 +942,8 @@ service cloud.firestore {
                     // A free place must name a code the centre issued.
                     && promoHonoured(request.resource.data)
                     && (request.resource.data.status == 'pending'
-                        || (request.resource.data.status == 'confirmed'
+                        || ((request.resource.data.status == 'confirmed'
+                             || request.resource.data.status == 'awaitingPayment')
                             && !bookingsNeedApproval()
                             && eventHasRoom(request.resource.data.eventId,
                                             request.resource.data.seats)));
@@ -964,7 +973,8 @@ service cloud.firestore {
                         && request.resource.data.seats > 0
                         && request.resource.data.paid == false
                         && (request.resource.data.status == 'pending'
-                            || (request.resource.data.status == 'confirmed'
+                            || ((request.resource.data.status == 'confirmed'
+                                 || request.resource.data.status == 'awaitingPayment')
                                 && !bookingsNeedApproval()
                                 && eventHasRoom(request.resource.data.eventId,
                                                 request.resource.data.seats))))

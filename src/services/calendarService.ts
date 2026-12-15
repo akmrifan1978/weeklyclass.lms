@@ -20,6 +20,7 @@ import {
   type Page,
 } from './firestore';
 import * as audit from './auditService';
+import { resyncPublicTickets } from './eventRegistrationService';
 import { announce } from './announceService';
 import { cached } from './offlineCache';
 
@@ -324,6 +325,33 @@ export async function saveEvent(
     const before = await getEvent(id);
     await updateDocById<CalendarEvent>(COLLECTIONS.calendarEvents, id, payload);
     await syncPublicSchedule(id, { ...(before ?? {}), ...payload });
+
+    /*
+     * A ticket already in somebody's hand says when and where to come. Move
+     * the event and that sentence is wrong on every ticket issued so far,
+     * because the public ticket is a copy and only a change to the BOOKING
+     * used to rewrite it. Tickets issued after the move carried the new date,
+     * the rest the old one, and the two sets disagreed.
+     *
+     * Only when one of those four fields actually moved, and only for an
+     * event that takes bookings — a class reminder has no tickets to fix.
+     */
+    const moved =
+      before != null &&
+      Boolean(before.registration) &&
+      (before.date !== payload.date ||
+        before.startTime !== payload.startTime ||
+        before.title !== payload.title ||
+        (before.venue ?? null) !== (payload.venue ?? null) ||
+        (before.location ?? null) !== (payload.location ?? null));
+    if (moved) {
+      // Never fails the save, for the same reason the schedule copy does not:
+      // the event is the record, the tickets are copies of it, and a copy
+      // that could not be rewritten must not lose the change itself.
+      await resyncPublicTickets(id).catch((error: unknown) => {
+        console.warn('[WeeklyClass] event saved, but its tickets still show the old details:', error);
+      });
+    }
     void audit.log({
       actor,
       action: 'UPDATE',
