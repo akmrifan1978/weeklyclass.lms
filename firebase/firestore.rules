@@ -97,6 +97,24 @@ service cloud.firestore {
     function isStudent() { return role() == 'student'; }
     function isStaff()   { return isAdmin() || isTeacher(); }
 
+    /**
+     * Who may work an event's door.
+     *
+     * Staff, as before — and now anybody an admin has handed
+     * MANAGE_EVENT_BOOKINGS, who may be neither a teacher nor an admin. The
+     * centre has volunteers on the night who are students the rest of the
+     * year, and the alternative was making one a teacher to let them tick
+     * names off a list.
+     *
+     * It buys exactly the booking list and the decisions on it. The fields
+     * this gate opens are listed at the rule itself and the amount is not
+     * among them: a door-keeper approves, declines, cancels and records that
+     * money came in, and cannot change what was owed.
+     */
+    function worksTheDoor() {
+      return isStaff() || can('MANAGE_EVENT_BOOKINGS');
+    }
+
     // Admins implicitly hold everything. Everybody else holds only what an
     // admin has granted them.
     //
@@ -887,10 +905,10 @@ service cloud.firestore {
       allow get: if isSignedIn()
                  && (resource == null
                      || resource.data.userId == request.auth.uid
-                     || isStaff());
+                     || worksTheDoor());
       // Evaluated per document, so a student's query filtered to their own uid
       // passes while an unfiltered one is refused.
-      allow list: if isStaff()
+      allow list: if worksTheDoor()
                   || (isSignedIn() && resource.data.userId == request.auth.uid);
 
       // A booking is a request, and normally it may only ever be created
@@ -950,7 +968,7 @@ service cloud.firestore {
                                 && !bookingsNeedApproval()
                                 && eventHasRoom(request.resource.data.eventId,
                                                 request.resource.data.seats))))
-                    || (isStaff()
+                    || (worksTheDoor()
                         && !changedKeys().hasAny(['amount', 'userId', 'seats', 'participants'])
                         // A cancelled booking stays cancelled: reinstating it
                         // would hand back a seat the count has already released.

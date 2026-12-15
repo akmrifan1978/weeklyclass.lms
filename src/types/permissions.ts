@@ -68,6 +68,16 @@ export const PERMISSIONS = [
    */
   'VIEW_EVENT_DASHBOARD',
   'MANAGE_EVENT_FINANCE',
+  /*
+   * Working the door: the booking list for every event, and the decisions on
+   * it — approve, decline, mark settled, cancel.
+   *
+   * Separate from MANAGE_CALENDAR because they are different jobs. Somebody
+   * approving two hundred bookings on the night has no business creating or
+   * deleting the event itself, and an admin should be able to hand over the
+   * first without the second.
+   */
+  'MANAGE_EVENT_BOOKINGS',
   // Administration
   'MANAGE_USERS',
   'MANAGE_SETTINGS',
@@ -98,7 +108,7 @@ export const PERMISSION_GROUPS: { group: string; permissions: Permission[] }[] =
   },
   {
     group: 'Events & finance',
-    permissions: ['VIEW_EVENT_DASHBOARD', 'MANAGE_EVENT_FINANCE'],
+    permissions: ['VIEW_EVENT_DASHBOARD', 'MANAGE_EVENT_BOOKINGS', 'MANAGE_EVENT_FINANCE'],
   },
   {
     group: 'Administration',

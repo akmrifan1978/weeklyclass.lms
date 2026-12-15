@@ -67,6 +67,18 @@ export function BookingsSheet({
   const { data, loading, error, reload } = useAsync(load, [load]);
   const rows = data ?? [];
 
+  /*
+   * Whether figures belong on this list at all.
+   *
+   * The same question the participant's side asks, asked here too. It used to
+   * be settled by "the organiser sees everything" — fair while this screen
+   * was the organiser's alone, and no longer true now it can be handed to
+   * somebody helping with the door.
+   */
+  const showAmounts = event?.registration
+    ? !bookings.hidesAmount(event.registration)
+    : true;
+
   /** Runs one admin action, then refreshes both this list and the card behind it. */
   const run = async (row: EventRegistration, action: () => Promise<void>) => {
     setBusyId(row.id);
@@ -167,7 +179,15 @@ export function BookingsSheet({
                   }
                 />
                 <Chip label={t('event.seatsCount', { count: row.seats })} tone="muted" />
-                <Chip label={`${row.amount} ${row.currency}`} tone="muted" />
+                {/* The figure, only where the event has one to show.
+                    On an event whose contribution is agreed with each family
+                    this chip was reading a zero on every booking taken since
+                    the amount was cleared, and the old price on the three
+                    taken before it — so the one number on the row was wrong
+                    in two different directions at once. */}
+                {showAmounts ? (
+                  <Chip label={`${row.amount} ${row.currency}`} tone="muted" />
+                ) : null}
                 {/* What has actually been received, which is no longer a yes
                     or a no: a deposit says how much and what is left, and a
                     refund says money went back out. */}
