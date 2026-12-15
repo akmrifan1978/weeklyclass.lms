@@ -36,7 +36,13 @@ interface NavItem {
   labelKey: string;
   route: string;
   icon: keyof typeof Ionicons.glyphMap;
-  permission?: Permission;
+  /**
+   * What it takes to see this entry. Several, where more than one job leads
+   * to the same screen — the events page belongs to whoever runs an event AND
+   * to whoever only works its door, and gating it on the first left the
+   * second holding a permission with no way to reach what it opens.
+   */
+  permission?: Permission | Permission[];
   group: 'main' | 'content' | 'academic' | 'comms' | 'system';
 }
 
@@ -62,7 +68,7 @@ export const ADMIN_NAV: NavItem[] = [
   { labelKey: 'nav.calendar', route: '/(admin)/calendar', icon: 'calendar-outline', permission: 'MANAGE_CALENDAR', group: 'content' },
   // Separate from Calendar: the calendar is where an event is scheduled, this
   // is where its bookings are confirmed and its attendee sheet comes from.
-  { labelKey: 'nav.events', route: '/(admin)/events', icon: 'ticket-outline', permission: 'MANAGE_CALENDAR', group: 'content' },
+  { labelKey: 'nav.events', route: '/(admin)/events', icon: 'ticket-outline', permission: ['MANAGE_CALENDAR', 'MANAGE_EVENT_BOOKINGS'], group: 'content' },
 
   { labelKey: 'nav.attendance', route: '/(admin)/attendance', icon: 'checkbox-outline', permission: 'VIEW_ATTENDANCE', group: 'academic' },
   { labelKey: 'nav.quizzes', route: '/(admin)/quizzes', icon: 'help-circle-outline', permission: 'CREATE_QUIZ', group: 'academic' },
@@ -104,7 +110,12 @@ export function AdminShell({ children }: { children: React.ReactNode }) {
   const [confirmLogout, setConfirmLogout] = useState(false);
 
   const items = useMemo(
-    () => ADMIN_NAV.filter((item) => !item.permission || can(item.permission)),
+    () =>
+      ADMIN_NAV.filter((item) => {
+        if (!item.permission) return true;
+        const needed = Array.isArray(item.permission) ? item.permission : [item.permission];
+        return needed.some((permission) => can(permission));
+      }),
     [can]
   );
 
