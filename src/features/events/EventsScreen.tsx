@@ -55,7 +55,15 @@ export function EventsScreen({
   const toast = useToast();
   const { user, can, isGuest } = useAuth();
 
+  // Owning the event: creating it, editing it, deleting it.
   const isOrganiser = can('MANAGE_CALENDAR');
+  /*
+   * Working its door, which is a smaller job and a separate grant.
+   *
+   * An organiser holds it implicitly — nobody who can create an event should
+   * have to be given permission to see who booked it.
+   */
+  const canManageBookings = isOrganiser || can('MANAGE_EVENT_BOOKINGS');
 
   const [booking, setBooking] = useState<CalendarEvent | null>(null);
   const [manage, setManage] = useState<CalendarEvent | null>(null);
@@ -95,7 +103,7 @@ export function EventsScreen({
      */
     const [soon, gone] = await Promise.all([
       calendar.listUpcoming({ pageSize: 50 }),
-      isOrganiser
+      canManageBookings
         ? calendar.listPast({ pageSize: 25 }).catch(() => ({ items: [] as CalendarEvent[] }))
         : Promise.resolve({ items: [] as CalendarEvent[] }),
     ]);
@@ -111,10 +119,10 @@ export function EventsScreen({
       : [];
 
     return { events, mine };
-    // isOrganiser decides whether past events are fetched at all, so a change
-    // of role or permission has to reload the list rather than keep showing
-    // the previous answer.
-  }, [user?.uid, isGuest, isOrganiser]);
+    // canManageBookings decides whether past events are fetched at all, so a
+    // change of role or permission has to reload the list rather than keep
+    // showing the previous answer.
+  }, [user?.uid, isGuest, canManageBookings]);
 
   const { data, loading, refreshing, error, reload, refresh } = useAsync(load, [load]);
 
@@ -227,7 +235,7 @@ export function EventsScreen({
       <Screen refreshing={refreshing} onRefresh={refresh}>
         {/* The whole-list export sits above the events rather than on any one
             of them, because it is not about any one of them. */}
-        {isOrganiser && (data?.events.length ?? 0) > 0 ? (
+        {canManageBookings && (data?.events.length ?? 0) > 0 ? (
           <View style={styles.toolbar}>
             <Button
               label={t('event.exportAll')}
@@ -261,29 +269,36 @@ export function EventsScreen({
                 event={event}
                 actions={
                   <>
-                    {isOrganiser ? (
+                    {canManageBookings ? (
                       <>
-                        <Button
-                          label={t('common.edit')}
-                          icon="create-outline"
-                          size="sm"
-                          variant="outline"
-                          onPress={() =>
-                            // Editing lives on the calendar screen, which
-                            // already has the full form; duplicating it here
-                            // would mean two forms to keep in step.
-                            void import('expo-router').then(({ router }) =>
-                              router.push(`${basePath}/calendar` as never)
-                            )
-                          }
-                        />
-                        <Button
-                          label={t('common.delete')}
-                          icon="trash-outline"
-                          size="sm"
-                          variant="ghost"
-                          onPress={() => setConfirmDelete(event)}
-                        />
+                        {/* The event itself is the calendar's business, not
+                            the door's: somebody handed the bookings cannot
+                            edit or delete the event they belong to. */}
+                        {isOrganiser ? (
+                          <>
+                            <Button
+                              label={t('common.edit')}
+                              icon="create-outline"
+                              size="sm"
+                              variant="outline"
+                              onPress={() =>
+                                // Editing lives on the calendar screen, which
+                                // already has the full form; duplicating it here
+                                // would mean two forms to keep in step.
+                                void import('expo-router').then(({ router }) =>
+                                  router.push(`${basePath}/calendar` as never)
+                                )
+                              }
+                            />
+                            <Button
+                              label={t('common.delete')}
+                              icon="trash-outline"
+                              size="sm"
+                              variant="ghost"
+                              onPress={() => setConfirmDelete(event)}
+                            />
+                          </>
+                        ) : null}
                         <Button
                           label={t('event.bookings')}
                           icon="people-outline"

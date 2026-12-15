@@ -419,14 +419,20 @@ export async function confirmBooking(
   if (registration.status === 'confirmed') return;
 
   /**
-   * Is the money already in?
+   * Is there anything left to settle?
    *
-   * Read through `outstandingOn`, so a deposit counts for what it is: a
-   * booking half paid is still awaiting payment, and only one settled in full
-   * becomes a ticket on approval. A free event owes nothing and so settles
-   * trivially, which is the behaviour it already had.
+   * Asked of the EVENT first, and that is the whole point. An event whose
+   * contribution is agreed with each family holds no figure at all, so every
+   * booking on it records a zero — and reading the zero as "nothing owed"
+   * sent half the list straight to a ticket while the half booked back when
+   * the event did have a price waited for payment. Same event, same evening,
+   * two different states, for no reason the organiser could see.
+   *
+   * So: nothing to settle only when the event asks for nothing, when a code
+   * waived it, or when the organiser has actually recorded the money. A
+   * figure of zero on an event that does ask is not an answer.
    */
-  const settledAlready = outstandingOn(registration) <= 0;
+  let settledAlready = false;
 
   // A transaction, because confirming is the moment the seats are actually
   // taken. Between the organiser opening this list and pressing the button,
@@ -447,6 +453,21 @@ export async function confirmBooking(
     const taken = current.registeredCount ?? 0;
     const capacity = current.registration?.capacity ?? null;
     whatsappLink = current.registration?.whatsappLink ?? null;
+
+    // Read here rather than before the transaction: the event is already in
+    // hand, and the organiser may have changed what it asks for since this
+    // list was drawn.
+    const asks = current.registration
+      ? asksForContribution(current.registration)
+      : false;
+    settledAlready =
+      // A code admitted this party free, so there is nothing to wait for.
+      // Read off the code rather than the waived figure, which is zero on an
+      // event that never named an amount in the first place.
+      Boolean(registration.promoCode) ||
+      !asks ||
+      registration.paid === true ||
+      (receivedOn(registration) > 0 && outstandingOn(registration) <= 0);
 
     // Refused rather than silently oversold. An organiser who genuinely wants
     // to go over capacity raises the capacity, which is a decision with a
@@ -470,7 +491,7 @@ export async function confirmBooking(
        * what is still owed rather than what the event costs answers both
        * orders the same way.
        */
-      status: settledAlready ? 'confirmed' : Number(registration.amount) > 0 ? 'awaitingPayment' : 'confirmed',
+      status: settledAlready ? 'confirmed' : 'awaitingPayment',
       // Re-queued on confirmation, which also picks up bookings made before
       // the field existed.
       confirmationEmailedAt: null,
@@ -503,8 +524,15 @@ export async function confirmBooking(
     owing ? 'Booking approved' : 'Booking confirmed',
     owing
       ? `Your place at "${registration.eventTitle}" is approved and your seats are held. ` +
-        `Your ticket is issued once the payment of ${registration.amount} ` +
-        `${registration.currency} is received.${joinLine}`
+        (Number(registration.amount) > 0
+          ? `Your ticket is issued once the payment of ${registration.amount} ` +
+            `${registration.currency} is received.`
+          : // No figure on this event, so there is none to quote. The person
+            // is told who to ask instead, which is the same thing the booking
+            // confirmation told them.
+            `Your ticket is issued once your contribution is received. ` +
+            `Please contact the organisers to settle it.`) +
+        joinLine
       : `Your place at "${registration.eventTitle}" is confirmed. Ticket ${ticketCode(
           registration.id
         )}.${joinLine}`
@@ -787,13 +815,30 @@ export type { PaymentState };
 export async function setPaidAmount(
   registration: EventRegistration,
   amount: number,
-  actor: AppUser
+  actor: AppUser,
+  /**
+   * Whether this payment settles the booking, when the figures cannot say.
+   *
+   * Only `setPaid` passes it, and only for a booking with no amount on it.
+   * Everything else leaves it undefined and the arithmetic decides, exactly
+   * as before.
+   */
+  settledOverride?: boolean
 ): Promise<void> {
   const total = Number(registration.amount) || 0;
   // Clamped to the booking: an organiser mistyping 5000 for 500 should not
   // leave the event showing income it never took.
   const received = Math.max(0, Math.min(Number(amount) || 0, total));
-  const settled = total > 0 ? received >= total : received > 0;
+  /*
+   * With no figure on the booking there is no arithmetic to do, so this
+   * cannot decide it: `settled` is passed in by the caller instead.
+   *
+   * It matters because an event whose contribution is agreed face to face
+   * books everybody at zero. Mark paid there used to compute "received > 0",
+   * which a zero can never satisfy — so the button recorded a payment, said
+   * the ticket was ready, and left the booking exactly where it was.
+   */
+  const settled = settledOverride ?? (total > 0 ? received >= total : received > 0);
 
   const next: Partial<EventRegistration> = {
     paidAmount: received,
@@ -820,7 +865,9 @@ export async function setPaidAmount(
       registration,
       actor,
       'Ticket ready',
-      `Payment received for "${registration.eventTitle}". Your ticket ${ticketCode(
+      `${
+        received > 0 ? `Payment received` : `Contribution received`
+      } for "${registration.eventTitle}". Your ticket ${ticketCode(
         registration.id
       )} is ready - show its QR code at the entrance.`
     ).catch(() => undefined);
@@ -842,7 +889,10 @@ export async function setPaidAmount(
     action: 'UPDATE',
     collection: COLLECTIONS.eventRegistrations,
     documentId: registration.id,
-    summary: `Recorded ${received} of ${total} ${registration.currency} on ${registration.userName}'s booking`,
+    summary:
+      total > 0
+        ? `Recorded ${received} of ${total} ${registration.currency} on ${registration.userName}'s booking`
+        : `Marked ${registration.userName}'s booking ${settled ? 'settled' : 'unsettled'}`,
   });
 }
 
@@ -857,7 +907,12 @@ export function setPaid(
   paid: boolean,
   actor: AppUser
 ): Promise<void> {
-  return setPaidAmount(registration, paid ? Number(registration.amount) || 0 : 0, actor);
+  const total = Number(registration.amount) || 0;
+  // A booking with no figure: "paid" is the organiser's word that the family
+  // has given what was agreed, not a sum. Nothing can be worked out from the
+  // numbers here, so the answer is stated rather than computed.
+  if (total <= 0) return setPaidAmount(registration, 0, actor, paid);
+  return setPaidAmount(registration, paid ? total : 0, actor);
 }
 
 /**

@@ -948,6 +948,7 @@
     "MANAGE_BRANCHES": "Manage branches",
     "MANAGE_LANGUAGES": "Manage languages",
     "VIEW_EVENT_DASHBOARD": "View the events dashboard",
+    "MANAGE_EVENT_BOOKINGS": "Approve and manage event bookings",
     "MANAGE_EVENT_FINANCE": "Record event income and expenses"
   },
   "prayer": {
