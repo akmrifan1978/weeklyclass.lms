@@ -148,6 +148,21 @@ export function quote(
  */
 const CODE_ALPHABET = '23456789ABCDEFGHJKLMNPQRSTUVWXYZ';
 
+/**
+ * Registration numbers start at 1001, not at 1.
+ *
+ * Four digits from the first booking and four digits at the three hundredth,
+ * so every number a steward reads off a list or an organiser types into a
+ * search is the same length. "#7" beside "#142" invites the reading that one
+ * of them is missing a digit; "#1007" beside "#1142" does not.
+ *
+ * It is the stored number that starts here, not a decoration added on the way
+ * to the screen. A booking whose record says 1007 and whose ticket says #7
+ * would be two numbers for one family, and the spreadsheet would carry
+ * whichever of them the export happened to choose.
+ */
+const SERIAL_BASE = 1000;
+
 export function ticketCode(registrationId: string): string {
   // FNV-1a. Not for security — only to spread ids that share a long prefix,
   // which every booking for the same event does.
@@ -319,7 +334,7 @@ export async function book(
     const previousSerial = existing.exists()
       ? (existing.data() as EventRegistration).serial
       : undefined;
-    const serial = previousSerial ?? (current.registrationSerial ?? 0) + 1;
+    const serial = previousSerial ?? (current.registrationSerial ?? SERIAL_BASE) + 1;
 
     const priced = participants.reduce((sum, p) => sum + p.price, 0);
     const amount = redeemed ? 0 : priced;
