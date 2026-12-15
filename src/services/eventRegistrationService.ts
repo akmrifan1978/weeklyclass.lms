@@ -305,6 +305,7 @@ export async function book(
      */
     const priced = participants.reduce((sum, p) => sum + p.price, 0);
     const amount = redeemed ? 0 : priced;
+    const owes = !redeemed && asksForContribution(settings);
     const finalParticipants = redeemed
       ? participants.map((p) => ({ ...p, price: 0 }))
       : participants;
@@ -339,17 +340,25 @@ export async function book(
       // An organiser who wants to see every booking before it counts turns
       // `requireBookingApproval` on, and then nothing self-confirms.
       /*
-       * Self-confirming still stops short of a ticket when there is a price.
+       * Self-confirming still stops short of a ticket when a contribution is
+       * asked for.
        *
        * With approval switched off a booking with room used to become
        * confirmed outright, which handed a valid QR code to somebody who had
        * paid nothing - the same hole approval was added to close, left open
-       * whenever an organiser turned approval off. A free event is unaffected.
+       * whenever an organiser turned approval off.
+       *
+       * The test is what the event ASKS, not what it has priced. An event
+       * that asks for a contribution and names no figure - the amount agreed
+       * with each family - produces an amount of zero on every booking, so a
+       * test on the figure let exactly those tickets through. A free event is
+       * unaffected, and so is a promo code: that place is settled by the
+       * centre giving it, and the holder is owed their ticket at once.
        */
       status:
         requireApproval || !roomFor
           ? 'pending'
-          : amount > 0
+          : owes
             ? 'awaitingPayment'
             : 'confirmed',
       paid: false,
@@ -748,6 +757,27 @@ function holderName(fullName: string): string {
  * works at the door by its printed code, and rolling the booking back over it
  * would be the worse outcome by a wide margin.
  */
+/**
+ * Re-copy every ticket of one event.
+ *
+ * A public ticket is a COPY — it has to be, since the person scanning it is
+ * not signed in and cannot be allowed to read the event or the booking. The
+ * copy is written when the booking changes, and nothing rewrote it when the
+ * EVENT changed. So moving a gathering to a new date left every ticket
+ * already issued showing the old one, while tickets issued after the change
+ * showed the new one: the same event, and the tickets disagreed about when it
+ * was. Whoever had looked at their ticket first would turn up on the wrong
+ * day, and nothing on the ticket would tell them.
+ *
+ * Called when an event's date, time, place or name changes. One read and one
+ * write per booking, and only when one of those fields actually moved.
+ */
+export async function resyncPublicTickets(eventId: string): Promise<number> {
+  const page = await listRegistrations({ eventId, pageSize: 500 });
+  for (const row of page.items) await syncPublicTicket(row);
+  return page.items.length;
+}
+
 export async function syncPublicTicket(registration: EventRegistration): Promise<void> {
   const event = await getById<CalendarEvent>(
     COLLECTIONS.calendarEvents,
@@ -760,7 +790,10 @@ export async function syncPublicTicket(registration: EventRegistration): Promise
     {
       code: ticketCode(registration.id),
       registrationId: registration.id,
-      eventTitle: registration.eventTitle,
+      // Live where it can be. The title on the booking is frozen at the
+      // moment it was made, so an event renamed afterwards left its tickets
+      // announcing the old name to whoever scanned them.
+      eventTitle: event?.title ?? registration.eventTitle,
       date: event?.date ?? null,
       startTime: event?.startTime ?? null,
       venue: event?.venue ?? event?.location ?? null,
