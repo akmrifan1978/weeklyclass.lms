@@ -208,6 +208,11 @@ export function EventsScreen({
    */
   const exportEveryone = async () => {
     try {
+      const privateEvents = new Set(
+        (data?.events ?? [])
+          .filter((e) => e.registration && bookings.hidesAmount(e.registration))
+          .map((e) => e.id)
+      );
       const rows = await bookings
         .listRegistrations({ pageSize: 1000 })
         .then((p) => p.items);
@@ -219,7 +224,7 @@ export function EventsScreen({
 
       await saveTextFile(
         safeFilename(`all-participants-${new Date().toISOString().slice(0, 10)}`, 'csv'),
-        bookings.toCsv(rows)
+        bookings.toCsv(rows, (row) => privateEvents.has(row.eventId))
       );
       toast.success(t('event.exported', { count: rows.length }));
     } catch (err) {
