@@ -819,11 +819,21 @@ service cloud.firestore {
       // event look fuller or emptier than it is. That is a nuisance, not a
       // breach — no booking is created, no money moves, and an organiser can see
       // the real total by counting the registrations.
+      //
+      // `registrationSerial` rides along for the same reason: the booking
+      // transaction hands out the next registration number, and the person
+      // registering is not an organiser. Same narrow shape, same honest limit
+      // — the worst anyone can do by hand is skip some numbers, which leaves
+      // gaps in a sequence that already expects them.
       allow update: if can('MANAGE_CALENDAR')
                     || (isSignedIn()
-                        && onlyChanged(['registeredCount', 'updatedAt'])
-                        && request.resource.data.registeredCount is int
-                        && request.resource.data.registeredCount >= 0);
+                        && onlyChanged(['registeredCount', 'registrationSerial', 'updatedAt'])
+                        && (!('registeredCount' in changedKeys())
+                            || (request.resource.data.registeredCount is int
+                                && request.resource.data.registeredCount >= 0))
+                        && (!('registrationSerial' in changedKeys())
+                            || (request.resource.data.registrationSerial is int
+                                && request.resource.data.registrationSerial >= 0)));
     }
 
     /**

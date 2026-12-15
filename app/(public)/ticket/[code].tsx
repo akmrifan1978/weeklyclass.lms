@@ -86,7 +86,13 @@ export default function PublicTicketPage() {
             </View>
 
             <Text style={styles.holderLabel}>{t('event.scanHolder')}</Text>
-            <Text style={styles.holder}>{data.holder}</Text>
+            <Text style={styles.holder}>
+              {data.holder}
+              {/* The registration number travels with the ticket. A steward
+                  checking a scan against a printed list is looking for this,
+                  and it has to be the same number on both. */}
+              {data.serial ? <Text style={styles.holderSerial}>  #{data.serial}</Text> : null}
+            </Text>
 
             <View style={styles.facts}>
               {data.date ? (
@@ -128,6 +134,7 @@ const styles = StyleSheet.create({
   textNo: { color: colors.warning },
   holderLabel: { fontSize: fontSize.xs, color: tone.body },
   holder: { fontSize: fontSize.lg, fontWeight: fontWeight.bold, color: tone.title },
+  holderSerial: { fontSize: fontSize.sm, fontWeight: fontWeight.semibold, color: tone.muted },
   facts: { gap: spacing.sm, marginTop: spacing.md },
   code: {
     marginTop: spacing.md,

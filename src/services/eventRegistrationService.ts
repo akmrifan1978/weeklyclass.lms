@@ -303,6 +303,24 @@ export async function book(
      * the door. The event's own prices are untouched — this is one party
      * admitted free, not a price change.
      */
+    /*
+     * The registration number, taken from the event inside the transaction.
+     *
+     * Inside, because two families pressing Book in the same second must not
+     * be handed the same number — the transaction retries and the second one
+     * reads the first one's increment. This is the same protection the seat
+     * count already relies on.
+     *
+     * Somebody re-booking after a cancellation KEEPS the number they had. The
+     * id is derived from the event and the person, so this writes over their
+     * old document; giving them a fresh number would move them to the back of
+     * a queue they never left, and strand their old number on nothing.
+     */
+    const previousSerial = existing.exists()
+      ? (existing.data() as EventRegistration).serial
+      : undefined;
+    const serial = previousSerial ?? (current.registrationSerial ?? 0) + 1;
+
     const priced = participants.reduce((sum, p) => sum + p.price, 0);
     const amount = redeemed ? 0 : priced;
     const owes = !redeemed && asksForContribution(settings);
@@ -324,6 +342,7 @@ export async function book(
       amount,
       currency: settings.currency ?? '',
       reference: reference?.trim() || null,
+      serial,
       // Recorded on the booking so the organiser can see WHY this party owes
       // nothing, and what it would have cost — a free place that leaves no
       // trace is indistinguishable from a mistake.
@@ -371,11 +390,22 @@ export async function book(
       createdBy: user.uid,
     });
 
-    // Only a confirmed booking occupies seats. Counting a waitlisted request
-    // would push the event further past its own capacity and make the next
-    // reader's "places left" a lie.
-    if (!requireApproval && roomFor) {
-      tx.update(eventRef, { registeredCount: taken + seats });
+    /*
+     * Only a confirmed booking occupies seats. Counting a waitlisted request
+     * would push the event further past its own capacity and make the next
+     * reader's "places left" a lie.
+     *
+     * The registration number is the opposite: it is spent the moment somebody
+     * registers, whether or not the organiser has looked at them yet, because
+     * a number given out twice is worse than a number with nothing against it.
+     * Nothing to spend when re-booking — that family already holds one.
+     */
+    const bumpSerial = previousSerial === undefined;
+    if (bumpSerial || (!requireApproval && roomFor)) {
+      tx.update(eventRef, {
+        ...(bumpSerial ? { registrationSerial: serial } : {}),
+        ...(!requireApproval && roomFor ? { registeredCount: taken + seats } : {}),
+      });
     }
   });
   forgetBookings();
@@ -798,6 +828,7 @@ export async function syncPublicTicket(registration: EventRegistration): Promise
       startTime: event?.startTime ?? null,
       venue: event?.venue ?? event?.location ?? null,
       holder: holderName(registration.userName),
+      serial: registration.serial ?? null,
       seats: registration.seats,
       status: registration.status,
       paid: registration.paid === true,
@@ -1177,6 +1208,10 @@ export function toCsv(
     // Ticket and event lead, because this sheet is now also produced across
     // every event at once, where "which event is this row" is the first
     // question a reader has.
+    // The registration number leads: it is the column a sheet gets sorted by,
+    // and the one an organiser reads out. Empty for bookings made before
+    // numbering existed.
+    'No.',
     'Ticket',
     'Event',
     'Booked by',
@@ -1224,6 +1259,7 @@ export function toCsv(
 
     return people.map((person, index) =>
       [
+        index === 0 ? (row.serial ?? '') : '',
         ticketCode(row.id),
         row.eventTitle,
         row.userName,

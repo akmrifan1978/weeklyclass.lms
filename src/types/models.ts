@@ -571,6 +571,8 @@ export interface PublicTicket extends BaseDoc {
   venue?: string | null;
   /** "Mohamed R." */
   holder: string;
+  /** The registration number, so a scan shows what the ticket in the app does. */
+  serial?: number | null;
   seats: number;
   status: BookingStatus;
   paid?: boolean;
@@ -675,6 +677,23 @@ export interface EventRegistration extends BaseDoc {
   amount: number;
   /** Whatever `referenceLabel` asked for, if anything. */
   reference?: string | null;
+  /**
+   * This booking's place in the order they came in: 1 for the first family to
+   * register, 2 for the next.
+   *
+   * Given once, at the moment the booking is made, and never recomputed. The
+   * alternative — numbering a list on screen — gives the same family a
+   * different number on the organiser's phone than on their own ticket, and a
+   * different one again the week after somebody cancels. A number anybody
+   * might read out at a door has to mean one booking for good.
+   *
+   * Gaps are expected and are not a fault: a declined or deleted booking keeps
+   * its number the way a void invoice keeps its own.
+   *
+   * Absent on the bookings made before numbering existed, until they are
+   * backfilled.
+   */
+  serial?: number;
   /**
    * The code that admitted this party free, and what it would have cost.
    *
@@ -843,6 +862,16 @@ export interface CalendarEvent extends BaseDoc {
    * transaction, which is the only thing that may change it.
    */
   registeredCount?: number;
+  /**
+   * The last registration number handed out for this event.
+   *
+   * Distinct from `registeredCount` in both what it counts and why. That one
+   * is SEATS, it is the number capacity is judged against, and it goes down
+   * again when a booking is cancelled. This one is BOOKINGS, it only ever goes
+   * up, and a cancellation does not give the number back — otherwise the next
+   * family to register would be handed a number another family is holding.
+   */
+  registrationSerial?: number;
   branchId?: string | null;
   classId?: string | null;
   targetAudience: AudienceRole;

@@ -166,6 +166,12 @@ export function BookingsSheet({
                   </Text>
                 </View>
                 <View style={styles.codeBox}>
+                  {/* The registration number above the ticket code, because
+                      it is the one an organiser reads down a list: it counts,
+                      it sorts, and it says who was here first. The code is for
+                      the door. Absent on bookings made before numbering, and
+                      shown as nothing rather than as a guess. */}
+                  {row.serial ? <Text style={styles.serial}>#{row.serial}</Text> : null}
                   <Text style={styles.code}>{bookings.ticketCode(row.id)}</Text>
                 </View>
               </View>
@@ -668,6 +674,14 @@ const styles = StyleSheet.create({
     fontWeight: fontWeight.bold,
     color: colors.primary,
     letterSpacing: 2,
+  },
+  // Quieter than the ticket code it sits above: the code is what gets typed
+  // at a door, the number is what gets counted.
+  serial: {
+    fontSize: 11,
+    fontWeight: fontWeight.semibold,
+    color: colors.textMuted,
+    textAlign: 'right',
   },
   chips: { flexDirection: 'row', flexWrap: 'wrap', gap: 6, marginTop: spacing.sm },
   chip: { borderRadius: radius.sm, paddingHorizontal: spacing.sm, paddingVertical: 3 },

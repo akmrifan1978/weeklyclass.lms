@@ -227,6 +227,14 @@ export function TicketSheet({
           </View>
           {issued ? <Text style={styles.qrHint}>{t('event.ticketScan')}</Text> : null}
 
+          {/* The registration number, printed above the code it is not.
+              No label: a number behind a hash is read the same in every
+              language this app speaks, and inventing a word for it in four
+              of them would mean inventing three. */}
+          {registration.serial ? (
+            <Text style={styles.serial}>#{registration.serial}</Text>
+          ) : null}
+
           <Text style={styles.codeLabel}>{t('event.ticketCode')}</Text>
           <Text style={styles.code} selectable>
             {code}
@@ -459,6 +467,13 @@ const styles = StyleSheet.create({
     color: colors.textMuted,
     textAlign: 'center',
     letterSpacing: 1,
+  },
+  serial: {
+    fontSize: fontSize.md,
+    fontWeight: fontWeight.bold,
+    color: colors.textMuted,
+    textAlign: 'center',
+    marginBottom: spacing.xs,
   },
   code: {
     fontSize: 34,
