@@ -22,6 +22,7 @@ import { IslamicTiles } from '@/components/shared/IslamicTiles';
 import { FlyerPopup } from '@/components/shared/FlyerPopup';
 import { FlyerStrip } from '@/components/shared/FlyerStrip';
 import { LanguageMenu } from '@/components/shared/LanguageMenu';
+import { PushPrompt } from '@/components/shared/PushPrompt';
 import {
   AsyncBoundary,
   Avatar,
@@ -63,6 +64,7 @@ export default function AdminDashboard() {
 
   return (
     <Screen refreshing={refreshing} onRefresh={refresh} edges={['bottom']}>
+      <PushPrompt />
       {/*
         The flyers, where the person who publishes them can see them.
 
