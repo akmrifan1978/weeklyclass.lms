@@ -39,6 +39,7 @@ import {
   StatCard,
 } from '@/components/ui';
 import { AppBanner } from '@/components/shared/AppBanner';
+import { PushPrompt } from '@/components/shared/PushPrompt';
 
 /**
  * Teacher home.
@@ -114,6 +115,7 @@ export default function TeacherHome() {
 
   return (
     <Screen refreshing={refreshing} onRefresh={refresh} edges={['top', 'bottom']}>
+      <PushPrompt />
       {/* At the top, as asked. It draws nothing when no flyer is
           running, so it costs no space on the ordinary day. */}
       {/* The poster, over the screen, once per flyer per device. The strip

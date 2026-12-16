@@ -498,6 +498,7 @@ export async function confirmBooking(
   // Read inside the transaction and used after it: the event is already being
   // fetched there, and a second read afterwards could see a different one.
   let whatsappLink: string | null = null;
+  let eventNow: CalendarEvent | null = null;
 
   await runTransaction(db, async (tx) => {
     const fresh = await tx.get(eventRef);
@@ -507,6 +508,7 @@ export async function confirmBooking(
     const taken = current.registeredCount ?? 0;
     const capacity = current.registration?.capacity ?? null;
     whatsappLink = current.registration?.whatsappLink ?? null;
+    eventNow = current;
 
     // Read here rather than before the transaction: the event is already in
     // hand, and the organiser may have changed what it asks for since this
@@ -556,7 +558,33 @@ export async function confirmBooking(
     tx.update(eventRef, { registeredCount: taken + registration.seats });
   });
   forgetBookings();
-  await refreshPublicTicket(registration.id);
+
+  /*
+   * The confirmation is DONE at this point — the transaction committed, the
+   * seats are taken, the booking says so. Everything below is follow-up, and
+   * the organiser was being made to wait for all of it.
+   *
+   * Approving used to cost eight round trips before the button came back: the
+   * transaction, then the booking read again and the event read again to
+   * rewrite the scan page, then a notification document written, the
+   * recipient looked up, and that document written a second time to record
+   * how it went. Over a phone connection, with a list of seventeen to work
+   * through, that is the difference between an afternoon's job and a minute's.
+   *
+   * The scan page is still written before returning, because it is part of
+   * being confirmed and must not be left behind if the tab closes — but with
+   * the event passed in, it is now one write rather than two reads and a
+   * write. The notification is let go of: the booking is confirmed either
+   * way, and nobody should hold a button down waiting for someone else's
+   * phone to buzz.
+   */
+  await syncPublicTicket(
+    {
+      ...registration,
+      status: settledAlready ? 'confirmed' : 'awaitingPayment',
+    },
+    eventNow
+  );
 
   // The ticket is worthless if nobody knows it exists. Best effort: a
   // notification that fails to send must not undo a confirmation that already
@@ -572,7 +600,7 @@ export async function confirmBooking(
   // must not be told its ticket is waiting on money that has arrived.
   const owing = !settledAlready;
 
-  await notify(
+  void notify(
     registration,
     actor,
     owing ? 'Booking approved' : 'Booking confirmed',
@@ -680,7 +708,7 @@ export async function cancel(
   // Only when somebody else cancelled it. A person who cancels their own
   // booking does not need to be told they did.
   if (actor.uid !== registration.userId) {
-    await notify(
+    void notify(
       registration,
       actor,
       'Booking cancelled',
@@ -727,7 +755,7 @@ export async function rejectBooking(
     rejectionReason: reason?.trim() || null,
   });
 
-  await notify(
+  void notify(
     registration,
     actor,
     'Booking not accepted',
@@ -823,11 +851,25 @@ export async function resyncPublicTickets(eventId: string): Promise<number> {
   return page.items.length;
 }
 
-export async function syncPublicTicket(registration: EventRegistration): Promise<void> {
-  const event = await getById<CalendarEvent>(
-    COLLECTIONS.calendarEvents,
-    registration.eventId
-  ).catch(() => null);
+export async function syncPublicTicket(
+  registration: EventRegistration,
+  /**
+   * The event, when the caller already has it.
+   *
+   * Confirming a booking reads the event inside its transaction and then used
+   * to read it straight back out again here, and the booking with it, to
+   * rewrite a document it had everything for. Three round trips to Jeddah and
+   * back for one write, with the organiser's button held down for all of
+   * them. A caller holding the event passes it; everyone else pays for the
+   * read as before.
+   */
+  known?: CalendarEvent | null
+): Promise<void> {
+  const event =
+    known ??
+    (await getById<CalendarEvent>(COLLECTIONS.calendarEvents, registration.eventId).catch(
+      () => null
+    ));
 
   await setDocById(
     COLLECTIONS.publicTickets,
@@ -940,7 +982,7 @@ export async function setPaidAmount(
   await refreshPublicTicket(registration.id);
 
   if (next.status === 'confirmed') {
-    await notify(
+    void notify(
       registration,
       actor,
       'Ticket ready',
@@ -953,7 +995,7 @@ export async function setPaidAmount(
   } else if (received > 0 && !settled) {
     // Told, and told what is left. A person who paid a deposit and hears
     // nothing assumes they are done.
-    await notify(
+    void notify(
       registration,
       actor,
       'Part payment received',
