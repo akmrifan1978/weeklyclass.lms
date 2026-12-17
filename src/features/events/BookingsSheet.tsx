@@ -113,6 +113,31 @@ export function BookingsSheet({
     }
   };
 
+  /**
+   * The planning sheet, beside the attendee list rather than instead of it.
+   *
+   * Two buttons because they are two documents: the list is taken to the door
+   * and has a line per person, this is taken to the caterer and has a line per
+   * booking. Folding them into one download with a chooser would put a
+   * question in front of an organiser who already knows which one they want.
+   */
+  const exportSummary = async () => {
+    if (rows.length === 0) {
+      toast.error(t('event.noAttendees'));
+      return;
+    }
+    try {
+      await saveTextFile(
+        safeFilename(`${event?.title ?? 'event'}-summary`, 'xls'),
+        bookings.toSummarySheet(rows, event),
+        'application/vnd.ms-excel;charset=utf-8;'
+      );
+      toast.success(t('event.exported', { count: rows.length }));
+    } catch (err) {
+      toast.error(friendlyMessage(err, t));
+    }
+  };
+
   const pending = rows.filter((r) => r.status === 'pending').length;
 
   return (
@@ -128,6 +153,13 @@ export function BookingsSheet({
             size="sm"
             variant="outline"
             onPress={() => void exportSheet()}
+          />
+          <Button
+            label={t('event.summary')}
+            icon="stats-chart-outline"
+            size="sm"
+            variant="outline"
+            onPress={() => void exportSummary()}
           />
           {/* Admin only, matching the rule the database enforces, and never
               offered on an empty list — there is nothing to delete, and a

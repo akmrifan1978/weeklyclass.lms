@@ -1430,6 +1430,7 @@
     "full": "اكتمل العدد.",
     "notEnoughSeats": "لم يتبق هذا العدد من الأماكن.",
     "exportExcel": "تصدير إلى Excel",
+    "summary": "الملخص",
     "exported": "صُدِّر {{count}} حجزًا.",
     "noAttendees": "لم يحجز أحد بعد.",
     "none": "لا فعاليات بعد",
