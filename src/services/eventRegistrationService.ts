@@ -3,6 +3,7 @@ import { deleteDoc, doc, runTransaction, serverTimestamp } from 'firebase/firest
 import { db } from '@/firebase/config';
 import { COLLECTIONS, PUBLIC_SITE_URL } from '@/constants/app';
 import { AppError } from '@/utils/errors';
+import { AGE_GROUPS } from '@/types';
 import type {
   AgeGroup,
   AppUser,
@@ -28,6 +29,7 @@ function forgetBookings(): void {
   forgetCollection(COLLECTIONS.calendarEvents);
 }
 import { getSettings } from './settingsService';
+import { ageRangeShort, formatDate } from '@/utils/date';
 import * as audit from './auditService';
 import { formatPhone } from '@/utils/phone';
 import {
@@ -1354,6 +1356,199 @@ export function toCsv(
   // instead of arriving as mojibake.
   return '﻿' + [header.map(escape).join(','), ...lines].join('\r\n');
 }
+
+/**
+ * The sheet an organiser plans from: one line per booking, with the party
+ * broken down by age band.
+ *
+ * A second sheet rather than a mode of the first, because the two answer
+ * different questions. The attendee list answers "who is coming" and carries a
+ * row per person; this answers "what is coming" - how many high chairs, how
+ * many children's portions - and carries a row per booking. One sheet doing
+ * both would need a column that is sometimes a name and sometimes a count.
+ *
+ * WHY HTML RATHER THAN A REAL .xlsx: Excel and Google Sheets both open an HTML
+ * table as a formatted sheet, and producing one costs nothing. A true .xlsx
+ * would mean carrying a 400-900 KB library in an app that is already slow to
+ * start, for the sake of one report. The price is Excel's notice that the
+ * format differs from the extension - one click - after which what opens is a
+ * correct, formatted sheet.
+ */
+export function toSummarySheet(
+  rows: EventRegistration[],
+  event?: CalendarEvent | null
+): string {
+  const esc = (value: unknown): string =>
+    String(value ?? '')
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;');
+
+  // Numbered bookings in order, then any still without a number. A booking
+  // made before numbering existed holds seats like any other, so leaving it
+  // off would put the sheet's total at odds with the door's.
+  const ordered = [...rows].sort(
+    (a, b) =>
+      (a.serial ?? Number.MAX_SAFE_INTEGER) - (b.serial ?? Number.MAX_SAFE_INTEGER)
+  );
+
+  const bandsOf = (row: EventRegistration): Record<AgeGroup, number> => {
+    const bands: Record<AgeGroup, number> = {
+      infant: 0,
+      child: 0,
+      teenage: 0,
+      adult: 0,
+    };
+    // A booking from before participants were recorded has no ages to count.
+    // Its seats are shown as adults rather than dropped, so the line still adds
+    // up to the seats it holds.
+    if (!row.participants?.length) {
+      bands.adult = row.seats;
+      return bands;
+    }
+    for (const person of row.participants) bands[person.ageGroup] += 1;
+    return bands;
+  };
+
+  const lines = ordered.map((row) => ({ row, bands: bandsOf(row) }));
+  const seatsOn = (bands: Record<AgeGroup, number>) =>
+    AGE_GROUPS.reduce((sum, band) => sum + bands[band], 0);
+
+  const totals = lines.reduce<Record<AgeGroup, number>>(
+    (sum, line) => {
+      for (const band of AGE_GROUPS) sum[band] += line.bands[band];
+      return sum;
+    },
+    { infant: 0, child: 0, teenage: 0, adult: 0 }
+  );
+  const grandTotal = lines.reduce((sum, line) => sum + seatsOn(line.bands), 0);
+
+  // The app's navy and orange, written out rather than imported: the theme
+  // module pulls in react-native, which has no business in a service, and a
+  // spreadsheet's palette does not have to track the app's.
+  const NAVY = '#092F6B';
+  const ORANGE = '#ED5B03';
+  const MUTED = '#F0F3F8';
+  const LINE = '#DFE5EF';
+
+  const th = (label: string, hint: string): string =>
+    `<th style="background:${NAVY};color:#FFFFFF;border:1px solid ${NAVY};` +
+    `padding:6px 8px;font-size:11pt;text-align:center;">${esc(label)}<br>` +
+    `<span style="font-size:8pt;font-weight:normal;color:#C7D4EA;">${esc(hint)}</span></th>`;
+
+  const body = lines
+    .map(({ row, bands }, index) => {
+      const fill = index % 2 ? MUTED : '#FFFFFF';
+      const cell = (value: unknown, extra = ''): string =>
+        `<td style="background:${fill};border:1px solid ${LINE};padding:5px 8px;` +
+        `${extra}">${esc(value)}</td>`;
+      // A zero is greyed rather than blanked: an empty cell reads as "not
+      // counted", and a party with no infants is a fact worth stating.
+      const count = (value: number): string =>
+        cell(
+          value,
+          `text-align:center;mso-number-format:'0';${value === 0 ? `color:${LINE};` : ''}`
+        );
+
+      return (
+        '<tr>' +
+        cell(row.serial ? `#${row.serial}` : '-', `text-align:center;font-weight:bold;color:${NAVY};`) +
+        cell(ticketCode(row.id), 'text-align:center;font-family:Consolas,monospace;letter-spacing:1px;') +
+        // The first participant is the booker, so this names the person a
+        // steward at the door would ask for.
+        cell(row.participants?.[0]?.name ?? row.userName) +
+        AGE_GROUPS.map((band) => count(bands[band])).join('') +
+        cell(seatsOn(bands), `text-align:center;font-weight:bold;color:${ORANGE};`) +
+        '</tr>'
+      );
+    })
+    .join('');
+
+  const foot = (value: unknown, extra = ''): string =>
+    `<td style="background:${NAVY};color:#FFFFFF;border:1px solid ${NAVY};` +
+    `padding:7px 8px;text-align:center;font-weight:bold;${extra}">${esc(value)}</td>`;
+
+  const when = event?.date ? formatDate(event.date) : '';
+  const subtitle = [when, event?.startTime, event?.venue ?? event?.location]
+    .filter(Boolean)
+    .join(' · ');
+  const capacity = event?.registration?.capacity;
+  const standing = [
+    `${lines.length} bookings`,
+    `${grandTotal} participants`,
+    ...(capacity ? [`${capacity} seats capacity`] : []),
+  ].join(' · ');
+
+  // The workbook block is what freezes the header row and names the tab;
+  // Excel reads it, every other reader ignores it.
+  const sheet =
+    '<!--[if gte mso 9]><xml><x:ExcelWorkbook><x:ExcelWorksheets><x:ExcelWorksheet>' +
+    '<x:Name>Registration Summary</x:Name><x:WorksheetOptions><x:FreezePanes/>' +
+    '<x:FrozenNoSplit/><x:SplitHorizontal>5</x:SplitHorizontal>' +
+    '<x:TopRowBottomPane>5</x:TopRowBottomPane><x:ActivePane>2</x:ActivePane>' +
+    '</x:WorksheetOptions></x:ExcelWorksheet></x:ExcelWorksheets></x:ExcelWorkbook></xml><![endif]-->';
+
+  const banner = (text: string, extra: string): string =>
+    `<tr><td colspan="8" style="${extra}">${esc(text)}</td></tr>`;
+
+  // A BOM for the same reason the attendee list carries one: without it Excel
+  // guesses the encoding and Tamil and Arabic names arrive as mojibake.
+  return (
+    '﻿<html xmlns:x="urn:schemas-microsoft-com:office:excel"><head>' +
+    '<meta charset="utf-8">' +
+    sheet +
+    '</head><body><table cellspacing="0" cellpadding="0" ' +
+    'style="border-collapse:collapse;font-family:Calibri,Arial,sans-serif;font-size:11pt;">' +
+    '<col style="width:70px"><col style="width:85px"><col style="width:260px">' +
+    '<col style="width:70px"><col style="width:70px"><col style="width:80px">' +
+    '<col style="width:70px"><col style="width:70px">' +
+    banner(
+      event?.title ?? 'Event',
+      `font-size:16pt;font-weight:bold;color:${NAVY};padding:10px 8px 2px;`
+    ) +
+    (subtitle
+      ? banner(subtitle, 'font-size:10pt;color:#7A879F;padding:0 8px 2px;')
+      : '') +
+    banner(
+      `Registration summary · ${standing}`,
+      'font-size:10pt;color:#7A879F;padding:0 8px 10px;'
+    ) +
+    '<tr><td colspan="8" style="height:6px;"></td></tr>' +
+    '<tr>' +
+    th('No.', 'serial') +
+    th('Ticket', 'code') +
+    th('Main participant', 'booked by') +
+    AGE_GROUPS.map((band) => th(bandLabel(band), ageRangeShort(band))).join('') +
+    th('Total', 'seats') +
+    '</tr>' +
+    body +
+    '<tr>' +
+    foot('TOTAL') +
+    foot('') +
+    foot(`${lines.length} bookings`, 'text-align:left;') +
+    AGE_GROUPS.map((band) => foot(totals[band])).join('') +
+    foot(grandTotal, `background:${ORANGE};border-color:${ORANGE};`) +
+    '</tr></table></body></html>'
+  );
+}
+
+/**
+ * An age band's name for the spreadsheet.
+ *
+ * English, like every other heading in both exports. The band's range is
+ * printed beneath it as numerals, which read the same in all four languages,
+ * so a reader who does not read the word still reads the band.
+ */
+function bandLabel(band: AgeGroup): string {
+  const labels: Record<AgeGroup, string> = {
+    infant: 'Infant',
+    child: 'Child',
+    teenage: 'Teenager',
+    adult: 'Adult',
+  };
+  return labels[band];
+}
+
 
 function toDateString(value: unknown): string {
   const date =

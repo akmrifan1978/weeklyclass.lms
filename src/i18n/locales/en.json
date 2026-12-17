@@ -1430,6 +1430,7 @@
     "full": "Fully booked.",
     "notEnoughSeats": "There are not that many places left.",
     "exportExcel": "Export Excel",
+    "summary": "Summary",
     "exported": "Exported {{count}} booking(s).",
     "noAttendees": "Nobody has booked yet.",
     "none": "No events yet",
