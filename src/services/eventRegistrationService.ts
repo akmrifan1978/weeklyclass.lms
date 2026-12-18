@@ -1387,61 +1387,8 @@ export function toSummarySheet(
    */
   showMoney = false
 ): string {
-  const esc = (value: unknown): string =>
-    String(value ?? '')
-      .replace(/&/g, '&amp;')
-      .replace(/</g, '&lt;')
-      .replace(/>/g, '&gt;');
-
-  // Numbered bookings in order, then any still without a number. A booking
-  // made before numbering existed holds seats like any other, so leaving it
-  // off would put the sheet's total at odds with the door's.
-  const ordered = [...rows].sort(
-    (a, b) =>
-      (a.serial ?? Number.MAX_SAFE_INTEGER) - (b.serial ?? Number.MAX_SAFE_INTEGER)
-  );
-
-  const bandsOf = (row: EventRegistration): Record<AgeGroup, number> => {
-    const bands: Record<AgeGroup, number> = {
-      infant: 0,
-      child: 0,
-      teenage: 0,
-      adult: 0,
-    };
-    // A booking from before participants were recorded has no ages to count.
-    // Its seats are shown as adults rather than dropped, so the line still adds
-    // up to the seats it holds.
-    if (!row.participants?.length) {
-      bands.adult = row.seats;
-      return bands;
-    }
-    for (const person of row.participants) bands[person.ageGroup] += 1;
-    return bands;
-  };
-
-  const lines = ordered.map((row) => ({ row, bands: bandsOf(row) }));
-  const seatsOn = (bands: Record<AgeGroup, number>) =>
-    AGE_GROUPS.reduce((sum, band) => sum + bands[band], 0);
-
-  const totals = lines.reduce<Record<AgeGroup, number>>(
-    (sum, line) => {
-      for (const band of AGE_GROUPS) sum[band] += line.bands[band];
-      return sum;
-    },
-    { infant: 0, child: 0, teenage: 0, adult: 0 }
-  );
-  const grandTotal = lines.reduce((sum, line) => sum + seatsOn(line.bands), 0);
-
-  // The figures come from bookingMoney rather than being worked out again
-  // here, so a balance on this sheet is the same balance the bookings screen
-  // and the accounts show. `amount` is what the party was charged at the
-  // prices in force when it was priced, not a figure recomputed now - a family
-  // who booked under one rate is not silently re-billed under the next.
-  const dueOn = (row: EventRegistration): number => Number(row.amount) || 0;
-  const totalDue = lines.reduce((sum, line) => sum + dueOn(line.row), 0);
-  const totalPaid = lines.reduce((sum, line) => sum + receivedOn(line.row), 0);
-  const totalBalance = lines.reduce((sum, line) => sum + outstandingOn(line.row), 0);
-  const currency = event?.registration?.currency ?? '';
+  const model = summaryModel(rows, event);
+  const { lines, bandTotals, currency } = model;
 
   // The app's navy and orange, written out rather than imported: the theme
   // module pulls in react-native, which has no business in a service, and a
@@ -1452,39 +1399,15 @@ export function toSummarySheet(
   const MUTED = '#F0F3F8';
   const LINE = '#DFE5EF';
 
-  const columns = showMoney ? 11 : 8;
+  const columns = showMoney ? 12 : 9;
 
   const th = (label: string, hint: string): string =>
     `<th style="background:${NAVY};color:#FFFFFF;border:1px solid ${NAVY};` +
     `padding:6px 8px;font-size:11pt;text-align:center;">${esc(label)}<br>` +
     `<span style="font-size:8pt;font-weight:normal;color:#C7D4EA;">${esc(hint)}</span></th>`;
 
-  /**
-   * What one booking owes, on its own line.
-   *
-   * A balance of nothing is printed in green rather than left blank: an empty
-   * cell is the one thing a reader chasing contributions must not have to
-   * guess about, and "settled" and "not asked" look identical when both are
-   * blank.
-   */
-  const money = (row: EventRegistration, fill: string): string => {
-    const paid = receivedOn(row);
-    const balance = outstandingOn(row);
-    const figure = (value: number, extra: string): string =>
-      `<td style="background:${fill};border:1px solid ${LINE};padding:5px 8px;` +
-      `text-align:right;mso-number-format:'0.00';${extra}">${value}</td>`;
-    return (
-      figure(dueOn(row), '') +
-      figure(paid, paid === 0 ? `color:${LINE};` : '') +
-      figure(
-        balance,
-        `font-weight:bold;color:${balance > 0 ? ORANGE : SETTLED};`
-      )
-    );
-  };
-
   const body = lines
-    .map(({ row, bands }, index) => {
+    .map((line, index) => {
       const fill = index % 2 ? MUTED : '#FFFFFF';
       const cell = (value: unknown, extra = ''): string =>
         `<td style="background:${fill};border:1px solid ${LINE};padding:5px 8px;` +
@@ -1496,17 +1419,36 @@ export function toSummarySheet(
           value,
           `text-align:center;mso-number-format:'0';${value === 0 ? `color:${LINE};` : ''}`
         );
+      /**
+       * What one booking owes.
+       *
+       * A balance of nothing is printed in green rather than left blank: an
+       * empty cell is the one thing a reader chasing contributions must not
+       * have to guess about, and "settled" and "never asked" look identical
+       * when both are blank.
+       */
+      const figure = (value: number, extra: string): string =>
+        `<td style="background:${fill};border:1px solid ${LINE};padding:5px 8px;` +
+        `text-align:right;mso-number-format:'0.00';${extra}">${value}</td>`;
 
       return (
         '<tr>' +
-        cell(row.serial ? `#${row.serial}` : '-', `text-align:center;font-weight:bold;color:${NAVY};`) +
-        cell(ticketCode(row.id), 'text-align:center;font-family:Consolas,monospace;letter-spacing:1px;') +
-        // The first participant is the booker, so this names the person a
-        // steward at the door would ask for.
-        cell(row.participants?.[0]?.name ?? row.userName) +
-        AGE_GROUPS.map((band) => count(bands[band])).join('') +
-        cell(seatsOn(bands), `text-align:center;font-weight:bold;color:${ORANGE};`) +
-        (showMoney ? money(row, fill) : '') +
+        cell(line.no, `text-align:center;font-weight:bold;color:${NAVY};`) +
+        cell(line.code, 'text-align:center;font-family:Consolas,monospace;letter-spacing:1px;') +
+        cell(line.name) +
+        // Stored as text, not as a number: Excel reads +966 56... as a sum and
+        // a leading 0 as a typo, and either way the number stops being dialable.
+        cell(line.contact, "mso-number-format:'\\@';") +
+        AGE_GROUPS.map((band) => count(line.bands[band])).join('') +
+        cell(line.seats, `text-align:center;font-weight:bold;color:${ORANGE};`) +
+        (showMoney
+          ? figure(line.due, '') +
+            figure(line.paid, line.paid === 0 ? `color:${LINE};` : '') +
+            figure(
+              line.balance,
+              `font-weight:bold;color:${line.balance > 0 ? ORANGE : SETTLED};`
+            )
+          : '') +
         '</tr>'
       );
     })
@@ -1515,17 +1457,6 @@ export function toSummarySheet(
   const foot = (value: unknown, extra = ''): string =>
     `<td style="background:${NAVY};color:#FFFFFF;border:1px solid ${NAVY};` +
     `padding:7px 8px;text-align:center;font-weight:bold;${extra}">${esc(value)}</td>`;
-
-  const when = event?.date ? formatDate(event.date) : '';
-  const subtitle = [when, event?.startTime, event?.venue ?? event?.location]
-    .filter(Boolean)
-    .join(' · ');
-  const capacity = event?.registration?.capacity;
-  const standing = [
-    `${lines.length} bookings`,
-    `${grandTotal} participants`,
-    ...(capacity ? [`${capacity} seats capacity`] : []),
-  ].join(' · ');
 
   // The workbook block is what freezes the header row and names the tab;
   // Excel reads it, every other reader ignores it.
@@ -1542,26 +1473,27 @@ export function toSummarySheet(
   // A BOM for the same reason the attendee list carries one: without it Excel
   // guesses the encoding and Tamil and Arabic names arrive as mojibake.
   return (
-    '﻿<html xmlns:x="urn:schemas-microsoft-com:office:excel"><head>' +
+    '\ufeff<html xmlns:x="urn:schemas-microsoft-com:office:excel"><head>' +
     '<meta charset="utf-8">' +
     sheet +
     '</head><body><table cellspacing="0" cellpadding="0" ' +
     'style="border-collapse:collapse;font-family:Calibri,Arial,sans-serif;font-size:11pt;">' +
-    '<col style="width:70px"><col style="width:85px"><col style="width:260px">' +
+    '<col style="width:70px"><col style="width:85px"><col style="width:220px">' +
+    '<col style="width:120px">' +
     '<col style="width:70px"><col style="width:70px"><col style="width:80px">' +
     '<col style="width:70px"><col style="width:70px">' +
     (showMoney
       ? '<col style="width:80px"><col style="width:80px"><col style="width:85px">'
       : '') +
     banner(
-      event?.title ?? 'Event',
+      model.title,
       `font-size:16pt;font-weight:bold;color:${NAVY};padding:10px 8px 2px;`
     ) +
-    (subtitle
-      ? banner(subtitle, 'font-size:10pt;color:#7A879F;padding:0 8px 2px;')
+    (model.subtitle
+      ? banner(model.subtitle, 'font-size:10pt;color:#7A879F;padding:0 8px 2px;')
       : '') +
     banner(
-      `Registration summary · ${standing}`,
+      `Registration summary \u00b7 ${model.standing}`,
       'font-size:10pt;color:#7A879F;padding:0 8px 10px;'
     ) +
     `<tr><td colspan="${columns}" style="height:6px;"></td></tr>` +
@@ -1569,6 +1501,7 @@ export function toSummarySheet(
     th('No.', 'serial') +
     th('Ticket', 'code') +
     th('Main participant', 'booked by') +
+    th('Contact', 'mobile') +
     AGE_GROUPS.map((band) => th(bandLabel(band), ageRangeShort(band))).join('') +
     th('Total', 'seats') +
     (showMoney
@@ -1580,18 +1513,242 @@ export function toSummarySheet(
     foot('TOTAL') +
     foot('') +
     foot(`${lines.length} bookings`, 'text-align:left;') +
-    AGE_GROUPS.map((band) => foot(totals[band])).join('') +
-    foot(grandTotal, `background:${ORANGE};border-color:${ORANGE};`) +
+    foot('') +
+    AGE_GROUPS.map((band) => foot(bandTotals[band])).join('') +
+    foot(model.seats, `background:${ORANGE};border-color:${ORANGE};`) +
     (showMoney
-      ? foot(totalDue, "text-align:right;mso-number-format:'0.00';") +
-        foot(totalPaid, "text-align:right;mso-number-format:'0.00';") +
+      ? foot(model.due, "text-align:right;mso-number-format:'0.00';") +
+        foot(model.paid, "text-align:right;mso-number-format:'0.00';") +
         foot(
-          totalBalance,
+          model.balance,
           `text-align:right;mso-number-format:'0.00';background:${ORANGE};border-color:${ORANGE};`
         )
       : '') +
     '</tr></table></body></html>'
   );
+}
+
+/**
+ * The same report, laid out for paper.
+ *
+ * It reads from `summaryModel` for exactly one reason: a PDF handed to a
+ * committee and a spreadsheet opened by the organiser must never disagree
+ * about what a family owes. Two renderers over one model can differ in how
+ * they look and in nothing else.
+ *
+ * Landscape, because twelve columns across a portrait page leaves the names
+ * broken over three lines. The heading repeats on every sheet (`thead` is a
+ * table header group) and no row is split across a page break, so a reader
+ * holding page four still knows which column is the balance.
+ */
+export function toPrintableReport(
+  rows: EventRegistration[],
+  event?: CalendarEvent | null,
+  showMoney = false
+): string {
+  const model = summaryModel(rows, event);
+  const { lines, bandTotals, currency } = model;
+
+  const th = (label: string, hint: string, cls = ''): string =>
+    `<th class="${cls}">${esc(label)}<span>${esc(hint)}</span></th>`;
+
+  const body = lines
+    .map(
+      (line) =>
+        '<tr>' +
+        `<td class="no">${esc(line.no)}</td>` +
+        `<td class="code">${esc(line.code)}</td>` +
+        `<td>${esc(line.name)}</td>` +
+        `<td class="tel">${esc(line.contact)}</td>` +
+        AGE_GROUPS.map(
+          (band) =>
+            `<td class="n${line.bands[band] === 0 ? ' z' : ''}">${line.bands[band]}</td>`
+        ).join('') +
+        `<td class="seats">${line.seats}</td>` +
+        (showMoney
+          ? `<td class="m">${line.due}</td>` +
+            `<td class="m${line.paid === 0 ? ' z' : ''}">${line.paid}</td>` +
+            `<td class="m ${line.balance > 0 ? 'owing' : 'settled'}">${line.balance}</td>`
+          : '') +
+        '</tr>'
+    )
+    .join('');
+
+  return (
+    '<!DOCTYPE html><html><head><meta charset="utf-8">' +
+    `<title>${esc(model.title)}</title><style>` +
+    '@page{size:A4 landscape;margin:12mm}' +
+    'body{font-family:Calibri,Segoe UI,Arial,sans-serif;font-size:10pt;color:#1A1A1A;margin:0}' +
+    'h1{font-size:15pt;color:#092F6B;margin:0 0 3px;font-weight:700}' +
+    'p.sub{font-size:9pt;color:#7A879F;margin:0 0 2px}' +
+    'table{border-collapse:collapse;width:100%;margin-top:10px}' +
+    // A table header group, so the heading reprints at the top of every sheet.
+    'thead{display:table-header-group}' +
+    'tr{break-inside:avoid;page-break-inside:avoid}' +
+    'th{background:#092F6B;color:#FFF;border:1px solid #092F6B;padding:5px 6px;' +
+    'font-size:9pt;text-align:center;font-weight:700}' +
+    'th span{display:block;font-size:7pt;font-weight:400;color:#C7D4EA}' +
+    'td{border:1px solid #DFE5EF;padding:4px 6px}' +
+    'tbody tr:nth-child(even) td{background:#F0F3F8}' +
+    'td.no{text-align:center;font-weight:700;color:#092F6B}' +
+    'td.code{text-align:center;font-family:Consolas,monospace;letter-spacing:.5px}' +
+    'td.tel{white-space:nowrap;font-variant-numeric:tabular-nums}' +
+    'td.n,td.seats{text-align:center}' +
+    'td.seats{font-weight:700;color:#ED5B03}' +
+    'td.m{text-align:right;font-variant-numeric:tabular-nums}' +
+    'td.z{color:#DFE5EF}' +
+    'td.owing{font-weight:700;color:#ED5B03}' +
+    'td.settled{font-weight:700;color:#1A7F4B}' +
+    'tfoot td{background:#092F6B;color:#FFF;border:1px solid #092F6B;padding:6px;' +
+    'font-weight:700;text-align:center}' +
+    'tfoot td.name{text-align:left}' +
+    'tfoot td.grand{background:#ED5B03;border-color:#ED5B03}' +
+    'tfoot td.m{text-align:right}' +
+    '</style></head><body>' +
+    `<h1>${esc(model.title)}</h1>` +
+    (model.subtitle ? `<p class="sub">${esc(model.subtitle)}</p>` : '') +
+    `<p class="sub">Registration summary \u00b7 ${esc(model.standing)}</p>` +
+    '<table><thead><tr>' +
+    th('No.', 'serial') +
+    th('Ticket', 'code') +
+    th('Main participant', 'booked by') +
+    th('Contact', 'mobile') +
+    AGE_GROUPS.map((band) => th(bandLabel(band), ageRangeShort(band))).join('') +
+    th('Total', 'seats') +
+    (showMoney
+      ? th('Due', currency) + th('Paid', currency) + th('Balance', currency)
+      : '') +
+    '</tr></thead><tbody>' +
+    body +
+    '</tbody><tfoot><tr>' +
+    '<td>TOTAL</td><td></td>' +
+    `<td class="name">${lines.length} bookings</td><td></td>` +
+    AGE_GROUPS.map((band) => `<td>${bandTotals[band]}</td>`).join('') +
+    `<td class="grand">${model.seats}</td>` +
+    (showMoney
+      ? `<td class="m">${model.due}</td><td class="m">${model.paid}</td>` +
+        `<td class="m grand">${model.balance}</td>`
+      : '') +
+    '</tr></tfoot></table></body></html>'
+  );
+}
+
+/** One line of the report, with everything either renderer needs. */
+interface SummaryLine {
+  no: string;
+  code: string;
+  name: string;
+  contact: string;
+  bands: Record<AgeGroup, number>;
+  seats: number;
+  due: number;
+  paid: number;
+  balance: number;
+}
+
+/**
+ * Everything both the spreadsheet and the printed report are built from.
+ *
+ * Shared rather than written twice, because the two are read side by side -
+ * one on a laptop, one on paper at a committee table - and a report that
+ * disagrees with itself about a balance is worse than having only one of them.
+ */
+function summaryModel(
+  rows: EventRegistration[],
+  event?: CalendarEvent | null
+): {
+  lines: SummaryLine[];
+  bandTotals: Record<AgeGroup, number>;
+  seats: number;
+  due: number;
+  paid: number;
+  balance: number;
+  currency: string;
+  title: string;
+  subtitle: string;
+  standing: string;
+} {
+  // Numbered bookings in order, then any still without a number. A booking
+  // made before numbering existed holds seats like any other, so leaving it
+  // off would put the report's total at odds with the door's.
+  const ordered = [...rows].sort(
+    (a, b) =>
+      (a.serial ?? Number.MAX_SAFE_INTEGER) - (b.serial ?? Number.MAX_SAFE_INTEGER)
+  );
+
+  const lines: SummaryLine[] = ordered.map((row) => {
+    const bands: Record<AgeGroup, number> = {
+      infant: 0,
+      child: 0,
+      teenage: 0,
+      adult: 0,
+    };
+    // A booking from before participants were recorded has no ages to count.
+    // Its seats are shown as adults rather than dropped, so the line still adds
+    // up to the seats it holds.
+    if (!row.participants?.length) bands.adult = row.seats;
+    else for (const person of row.participants) bands[person.ageGroup] += 1;
+
+    return {
+      no: row.serial ? `#${row.serial}` : '-',
+      code: ticketCode(row.id),
+      // The first participant is the booker, so this names the person a
+      // steward at the door would ask for.
+      name: row.participants?.[0]?.name ?? row.userName,
+      // Already formatted when the booking was made, so it reads here exactly
+      // as it does on the booking itself.
+      contact: row.userMobile ?? '',
+      bands,
+      seats: AGE_GROUPS.reduce((sum, band) => sum + bands[band], 0),
+      // The figures come from bookingMoney rather than being worked out again
+      // here, so a balance on this report is the same balance the bookings
+      // screen and the accounts show. `amount` is read as stored, not
+      // recomputed at today's prices: a family who booked under one rate is
+      // not silently re-billed under the next.
+      due: Number(row.amount) || 0,
+      paid: receivedOn(row),
+      balance: outstandingOn(row),
+    };
+  });
+
+  const bandTotals = lines.reduce<Record<AgeGroup, number>>(
+    (sum, line) => {
+      for (const band of AGE_GROUPS) sum[band] += line.bands[band];
+      return sum;
+    },
+    { infant: 0, child: 0, teenage: 0, adult: 0 }
+  );
+
+  const when = event?.date ? formatDate(event.date) : '';
+  const capacity = event?.registration?.capacity;
+  const seats = lines.reduce((sum, line) => sum + line.seats, 0);
+
+  return {
+    lines,
+    bandTotals,
+    seats,
+    due: lines.reduce((sum, line) => sum + line.due, 0),
+    paid: lines.reduce((sum, line) => sum + line.paid, 0),
+    balance: lines.reduce((sum, line) => sum + line.balance, 0),
+    currency: event?.registration?.currency ?? '',
+    title: event?.title ?? 'Event',
+    subtitle: [when, event?.startTime, event?.venue ?? event?.location]
+      .filter(Boolean)
+      .join(' \u00b7 '),
+    standing: [
+      `${lines.length} bookings`,
+      `${seats} participants`,
+      ...(capacity ? [`${capacity} seats capacity`] : []),
+    ].join(' \u00b7 '),
+  };
+}
+
+/** Markup-safe text for both renderers. */
+function esc(value: unknown): string {
+  return String(value ?? '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;');
 }
 
 /**
