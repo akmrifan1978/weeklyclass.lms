@@ -8,7 +8,7 @@ import { useToast } from '@/contexts/ToastContext';
 import { useAsync } from '@/hooks/useAsync';
 import { colors, fontSize, fontWeight, radius, spacing } from '@/constants/theme';
 import { friendlyMessage } from '@/utils/errors';
-import { saveTextFile, safeFilename } from '@/utils/download';
+import { printDocument, saveTextFile, safeFilename } from '@/utils/download';
 import * as bookings from '@/services/eventRegistrationService';
 import { BookingSheet } from './BookingSheet';
 import type { CalendarEvent, EventRegistration } from '@/types';
@@ -140,6 +140,27 @@ export function BookingsSheet({
     }
   };
 
+  /**
+   * The same report on paper.
+   *
+   * No success toast: the print dialog is its own acknowledgement, and one
+   * appearing behind it would be read after the fact as "already saved".
+   */
+  const exportPdf = async () => {
+    if (rows.length === 0) {
+      toast.error(t('event.noAttendees'));
+      return;
+    }
+    try {
+      await printDocument(
+        safeFilename(`${event?.title ?? 'event'}-summary`, 'html'),
+        bookings.toPrintableReport(rows, event, isAdmin)
+      );
+    } catch (err) {
+      toast.error(friendlyMessage(err, t));
+    }
+  };
+
   const pending = rows.filter((r) => r.status === 'pending').length;
 
   return (
@@ -162,6 +183,13 @@ export function BookingsSheet({
             size="sm"
             variant="outline"
             onPress={() => void exportSummary()}
+          />
+          <Button
+            label={t('event.summaryPdf')}
+            icon="print-outline"
+            size="sm"
+            variant="outline"
+            onPress={() => void exportPdf()}
           />
           {/* Admin only, matching the rule the database enforces, and never
               offered on an empty list — there is nothing to delete, and a
