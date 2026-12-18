@@ -129,7 +129,9 @@ export function BookingsSheet({
     try {
       await saveTextFile(
         safeFilename(`${event?.title ?? 'event'}-summary`, 'xls'),
-        bookings.toSummarySheet(rows, event),
+        // Figures for the organiser, not for whoever is handed this screen to
+        // work the door. The same line the delete-everything button draws.
+        bookings.toSummarySheet(rows, event, isAdmin),
         'application/vnd.ms-excel;charset=utf-8;'
       );
       toast.success(t('event.exported', { count: rows.length }));
