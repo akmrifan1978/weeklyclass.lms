@@ -1376,7 +1376,16 @@ export function toCsv(
  */
 export function toSummarySheet(
   rows: EventRegistration[],
-  event?: CalendarEvent | null
+  event?: CalendarEvent | null,
+  /**
+   * Whether the figures appear.
+   *
+   * Defaults to leaving them out, which is the safe direction: a caller that
+   * forgets to pass it produces a sheet with no money on it, rather than one
+   * that hands somebody helping at the door every family's balance. The
+   * bookings screen passes the organiser's own admin flag.
+   */
+  showMoney = false
 ): string {
   const esc = (value: unknown): string =>
     String(value ?? '')
@@ -1423,18 +1432,56 @@ export function toSummarySheet(
   );
   const grandTotal = lines.reduce((sum, line) => sum + seatsOn(line.bands), 0);
 
+  // The figures come from bookingMoney rather than being worked out again
+  // here, so a balance on this sheet is the same balance the bookings screen
+  // and the accounts show. `amount` is what the party was charged at the
+  // prices in force when it was priced, not a figure recomputed now - a family
+  // who booked under one rate is not silently re-billed under the next.
+  const dueOn = (row: EventRegistration): number => Number(row.amount) || 0;
+  const totalDue = lines.reduce((sum, line) => sum + dueOn(line.row), 0);
+  const totalPaid = lines.reduce((sum, line) => sum + receivedOn(line.row), 0);
+  const totalBalance = lines.reduce((sum, line) => sum + outstandingOn(line.row), 0);
+  const currency = event?.registration?.currency ?? '';
+
   // The app's navy and orange, written out rather than imported: the theme
   // module pulls in react-native, which has no business in a service, and a
   // spreadsheet's palette does not have to track the app's.
   const NAVY = '#092F6B';
   const ORANGE = '#ED5B03';
+  const SETTLED = '#1A7F4B';
   const MUTED = '#F0F3F8';
   const LINE = '#DFE5EF';
+
+  const columns = showMoney ? 11 : 8;
 
   const th = (label: string, hint: string): string =>
     `<th style="background:${NAVY};color:#FFFFFF;border:1px solid ${NAVY};` +
     `padding:6px 8px;font-size:11pt;text-align:center;">${esc(label)}<br>` +
     `<span style="font-size:8pt;font-weight:normal;color:#C7D4EA;">${esc(hint)}</span></th>`;
+
+  /**
+   * What one booking owes, on its own line.
+   *
+   * A balance of nothing is printed in green rather than left blank: an empty
+   * cell is the one thing a reader chasing contributions must not have to
+   * guess about, and "settled" and "not asked" look identical when both are
+   * blank.
+   */
+  const money = (row: EventRegistration, fill: string): string => {
+    const paid = receivedOn(row);
+    const balance = outstandingOn(row);
+    const figure = (value: number, extra: string): string =>
+      `<td style="background:${fill};border:1px solid ${LINE};padding:5px 8px;` +
+      `text-align:right;mso-number-format:'0.00';${extra}">${value}</td>`;
+    return (
+      figure(dueOn(row), '') +
+      figure(paid, paid === 0 ? `color:${LINE};` : '') +
+      figure(
+        balance,
+        `font-weight:bold;color:${balance > 0 ? ORANGE : SETTLED};`
+      )
+    );
+  };
 
   const body = lines
     .map(({ row, bands }, index) => {
@@ -1459,6 +1506,7 @@ export function toSummarySheet(
         cell(row.participants?.[0]?.name ?? row.userName) +
         AGE_GROUPS.map((band) => count(bands[band])).join('') +
         cell(seatsOn(bands), `text-align:center;font-weight:bold;color:${ORANGE};`) +
+        (showMoney ? money(row, fill) : '') +
         '</tr>'
       );
     })
@@ -1489,7 +1537,7 @@ export function toSummarySheet(
     '</x:WorksheetOptions></x:ExcelWorksheet></x:ExcelWorksheets></x:ExcelWorkbook></xml><![endif]-->';
 
   const banner = (text: string, extra: string): string =>
-    `<tr><td colspan="8" style="${extra}">${esc(text)}</td></tr>`;
+    `<tr><td colspan="${columns}" style="${extra}">${esc(text)}</td></tr>`;
 
   // A BOM for the same reason the attendee list carries one: without it Excel
   // guesses the encoding and Tamil and Arabic names arrive as mojibake.
@@ -1502,6 +1550,9 @@ export function toSummarySheet(
     '<col style="width:70px"><col style="width:85px"><col style="width:260px">' +
     '<col style="width:70px"><col style="width:70px"><col style="width:80px">' +
     '<col style="width:70px"><col style="width:70px">' +
+    (showMoney
+      ? '<col style="width:80px"><col style="width:80px"><col style="width:85px">'
+      : '') +
     banner(
       event?.title ?? 'Event',
       `font-size:16pt;font-weight:bold;color:${NAVY};padding:10px 8px 2px;`
@@ -1513,13 +1564,16 @@ export function toSummarySheet(
       `Registration summary · ${standing}`,
       'font-size:10pt;color:#7A879F;padding:0 8px 10px;'
     ) +
-    '<tr><td colspan="8" style="height:6px;"></td></tr>' +
+    `<tr><td colspan="${columns}" style="height:6px;"></td></tr>` +
     '<tr>' +
     th('No.', 'serial') +
     th('Ticket', 'code') +
     th('Main participant', 'booked by') +
     AGE_GROUPS.map((band) => th(bandLabel(band), ageRangeShort(band))).join('') +
     th('Total', 'seats') +
+    (showMoney
+      ? th('Due', currency) + th('Paid', currency) + th('Balance', currency)
+      : '') +
     '</tr>' +
     body +
     '<tr>' +
@@ -1528,6 +1582,14 @@ export function toSummarySheet(
     foot(`${lines.length} bookings`, 'text-align:left;') +
     AGE_GROUPS.map((band) => foot(totals[band])).join('') +
     foot(grandTotal, `background:${ORANGE};border-color:${ORANGE};`) +
+    (showMoney
+      ? foot(totalDue, "text-align:right;mso-number-format:'0.00';") +
+        foot(totalPaid, "text-align:right;mso-number-format:'0.00';") +
+        foot(
+          totalBalance,
+          `text-align:right;mso-number-format:'0.00';background:${ORANGE};border-color:${ORANGE};`
+        )
+      : '') +
     '</tr></table></body></html>'
   );
 }
