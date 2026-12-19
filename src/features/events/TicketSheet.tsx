@@ -4,7 +4,7 @@ import { Ionicons } from '@expo/vector-icons';
 import QRCode from 'react-native-qrcode-svg';
 import { useTranslation } from 'react-i18next';
 
-import { colors, fontSize, fontWeight, radius, spacing } from '@/constants/theme';
+import { brand, colors, fontSize, fontWeight, radius, spacing } from '@/constants/theme';
 import { formatDate } from '@/utils/date';
 import {
   outstandingOn,
@@ -134,6 +134,9 @@ export function TicketSheet({
       '',
       `${t('event.ticketCode')}: ${code}`,
       `${t('event.totalSeats')}: ${registration.seats}`,
+      // Carried into the forwarded message, because this is the copy that
+      // actually reaches the family's phone.
+      registration.bus ?? null,
       names.length ? names.join(', ') : null,
       hideAmount ? null : `${t('event.payment')}: ${t(paid ? 'event.paidYes' : 'event.paidNo')}`,
       '',
@@ -233,6 +236,18 @@ export function TicketSheet({
               of them would mean inventing three. */}
           {registration.serial ? (
             <Text style={styles.serial}>#{registration.serial}</Text>
+          ) : null}
+
+          {/* The coach, for the same reason the number above carries no label:
+              "Bus A" is what the organiser typed, in the language they chose,
+              and putting a translated word in front of it would mean inventing
+              that word in three more. Given prominence because on the morning
+              it is the only thing on this ticket anybody needs. */}
+          {registration.bus ? (
+            <View style={styles.bus}>
+              <Ionicons name="bus" size={16} color={brand.navy} />
+              <Text style={styles.busName}>{registration.bus}</Text>
+            </View>
           ) : null}
 
           <Text style={styles.codeLabel}>{t('event.ticketCode')}</Text>
@@ -475,6 +490,18 @@ const styles = StyleSheet.create({
     textAlign: 'center',
     marginBottom: spacing.xs,
   },
+  bus: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    alignSelf: 'center',
+    gap: 6,
+    marginTop: 6,
+    paddingHorizontal: 12,
+    paddingVertical: 4,
+    borderRadius: radius.pill,
+    backgroundColor: colors.surfaceMuted,
+  },
+  busName: { fontSize: fontSize.md, fontWeight: fontWeight.bold, color: brand.navy },
   code: {
     fontSize: 34,
     fontWeight: fontWeight.bold,

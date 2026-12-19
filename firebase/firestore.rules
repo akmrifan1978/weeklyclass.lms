@@ -1030,6 +1030,51 @@ service cloud.firestore {
       allow delete: if isAdmin();
     }
 
+    /**
+     * The ID numbers given for one booking's participants.
+     *
+     * A SEPARATE DOCUMENT FROM THE BOOKING, and these rules are the reason.
+     * A rule cannot hide a field: `allow read` grants the whole document or
+     * none of it. An Iqama number written onto a registration would
+     * therefore be readable by everybody the registration is readable by,
+     * which is every member of staff who works a door - far more people
+     * than should hold a list of government ID numbers.
+     *
+     * Split out, it can be granted to exactly two parties: the family it
+     * describes, and an admin. `worksTheDoor()` is deliberately absent. A
+     * steward checking people onto a coach reads names, seats and the bus;
+     * if they need to see an ID they ask for the card, which is what the
+     * card is for.
+     *
+     * NO LIST RULE AT ALL, on purpose. Every read here is by booking id -
+     * the document id IS the registration id - so nothing needs to query
+     * this collection, and without a list rule nobody can ask for all of
+     * them at once. An admin reading one booking's numbers is a deliberate
+     * act against one family; pulling the whole set is not something this
+     * collection offers.
+     *
+     * WRITTEN BY THE FAMILY, because they are the ones typing the numbers
+     * into the booking form, and by an admin correcting a booking. `userId`
+     * is pinned to the writer on their own path so one person cannot file
+     * numbers under another's booking.
+     */
+    match /bookingIdNumbers/{registrationId} {
+      allow get: if isSignedIn()
+                 && (isAdmin() || resource.data.userId == request.auth.uid);
+
+      allow create: if isSignedIn()
+                    && (isAdmin()
+                        || request.resource.data.userId == request.auth.uid);
+      allow update: if isSignedIn()
+                    && (isAdmin()
+                        || (resource.data.userId == request.auth.uid
+                            && request.resource.data.userId == request.auth.uid));
+
+      // Deleted with the booking it belongs to, and by nobody else. Numbers
+      // that outlive the booking are numbers nobody is keeping on purpose.
+      allow delete: if isAdmin();
+    }
+
     // =========================================================================
     // Attendance
     // =========================================================================

@@ -5,6 +5,7 @@ import { COLLECTIONS, PUBLIC_SITE_URL } from '@/constants/app';
 import { AppError } from '@/utils/errors';
 import { AGE_GROUPS } from '@/types';
 import type {
+  BookingIdNumbers,
   AgeGroup,
   AppUser,
   CalendarEvent,
@@ -185,6 +186,93 @@ export function ticketCode(registrationId: string): string {
 }
 
 /** Seats left, or null when the event has no cap. */
+/**
+ * The coaches this event runs, in the order they fill.
+ *
+ * Blank names are dropped rather than kept as an unnamed coach: the list is
+ * typed into one box by an organiser, and a stray comma must not create a
+ * bus called "" that a family can then be assigned to.
+ */
+export function busesOf(settings?: EventRegistrationSettings | null): string[] {
+  return (settings?.buses ?? []).map((name) => String(name ?? '').trim()).filter(Boolean);
+}
+
+/** Places on one coach. Zero means coaches are not in use on this event. */
+export function busSeatsOf(settings?: EventRegistrationSettings | null): number {
+  const seats = Number(settings?.busSeats);
+  return Number.isFinite(seats) && seats > 0 ? Math.floor(seats) : 0;
+}
+
+/** Whether this event seats anybody on coaches at all. */
+export function runsBuses(settings?: EventRegistrationSettings | null): boolean {
+  return busesOf(settings).length > 0 && busSeatsOf(settings) > 0;
+}
+
+/**
+ * Which coach a party of this size travels on.
+ *
+ * THE WHOLE PARTY OR NONE OF IT. The first coach with room for all of them
+ * takes them; a family is never divided to use up the last two places on a
+ * bus, because a family divided over two buses is a family that holds both
+ * of them up at the roadside. The three places left behind are filled by the
+ * next booking small enough to fit, which on a trip booked by families
+ * happens quickly.
+ *
+ * Null when no coach can take them whole - every bus too full, or the event
+ * runs none. A real answer, and one the organiser is shown rather than
+ * having it papered over by splitting somebody up.
+ *
+ * Pure: the load is passed in, read inside the booking transaction, so two
+ * families booking in the same second cannot both take the last six places.
+ */
+export function allocateBus(
+  settings: EventRegistrationSettings | null | undefined,
+  load: Record<string, number> | null | undefined,
+  seats: number,
+  /** A coach to try first - the one this booking already had. */
+  prefer?: string | null
+): string | null {
+  const buses = busesOf(settings);
+  const perBus = busSeatsOf(settings);
+  if (buses.length === 0 || perBus <= 0 || seats <= 0) return null;
+
+  const taken = (bus: string): number => Math.max(0, Number(load?.[bus]) || 0);
+  // Staying put beats moving. A family told "Bus B" last week should not
+  // find itself on Bus A because somebody else cancelled and left a gap.
+  const order = prefer && buses.includes(prefer) ? [prefer, ...buses] : buses;
+
+  for (const bus of order) {
+    if (taken(bus) + seats <= perBus) return bus;
+  }
+  return null;
+}
+
+/** The load map with one party's places taken off a coach. */
+function releaseBus(
+  load: Record<string, number> | null | undefined,
+  bus: string | null | undefined,
+  seats: number
+): Record<string, number> {
+  const next = { ...(load ?? {}) };
+  if (!bus) return next;
+  // Clamped, for the same reason the seat count is: a load that has drifted
+  // must not be driven negative, which would let a coach oversell later.
+  next[bus] = Math.max(0, (Number(next[bus]) || 0) - Math.max(0, seats));
+  return next;
+}
+
+/** The load map with one party's places added to a coach. */
+function occupyBus(
+  load: Record<string, number> | null | undefined,
+  bus: string | null | undefined,
+  seats: number
+): Record<string, number> {
+  const next = { ...(load ?? {}) };
+  if (!bus) return next;
+  next[bus] = Math.max(0, (Number(next[bus]) || 0) + Math.max(0, seats));
+  return next;
+}
+
 export function seatsRemaining(event: CalendarEvent): number | null {
   const capacity = event.registration?.capacity ?? null;
   if (capacity == null) return null;
@@ -228,7 +316,17 @@ export function wouldWaitlist(event: CalendarEvent): boolean {
  */
 export async function book(
   event: CalendarEvent,
-  party: { name: string; gender: EventParticipant['gender']; ageGroup: AgeGroup }[],
+  /**
+   * The people coming. `idNumber` is filled in only where the event asks for
+   * one - see `participantIdLabel` - and never reaches the booking document:
+   * it is split off into `bookingIdNumbers` below.
+   */
+  party: {
+    name: string;
+    gender: EventParticipant['gender'];
+    ageGroup: AgeGroup;
+    idNumber?: string;
+  }[],
   user: AppUser,
   reference?: string | null,
   /**
@@ -339,6 +437,25 @@ export async function book(
       : undefined;
     const serial = previousSerial ?? (current.registrationSerial ?? SERIAL_BASE) + 1;
 
+    /*
+     * Whether this booking actually takes its places now.
+     *
+     * The seat count, the coach and the ticket all follow this one answer, so
+     * it is named once rather than re-derived three times. A request that is
+     * waiting for the organiser holds nothing - not a seat, and not a place
+     * on a bus that somebody else could be using meanwhile.
+     */
+    const holds = !requireApproval && roomFor;
+    const bus = holds ? allocateBus(settings, current.busLoad, seats) : null;
+
+    // Split off the ID numbers before the participants are written: these
+    // must not land on the booking document, which half the staff can read.
+    const idEntries = settings.participantIdLabel
+      ? named
+          .map((p) => ({ name: p.name.trim(), idNumber: String(p.idNumber ?? '').trim() }))
+          .filter((entry) => entry.idNumber.length > 0)
+      : [];
+
     const priced = participants.reduce((sum, p) => sum + p.price, 0);
     const amount = redeemed ? 0 : priced;
     const owes = !redeemed && asksForContribution(settings);
@@ -361,6 +478,7 @@ export async function book(
       currency: settings.currency ?? '',
       reference: reference?.trim() || null,
       serial,
+      bus,
       // Recorded on the booking so the organiser can see WHY this party owes
       // nothing, and what it would have cost — a free place that leaves no
       // trace is indistinguishable from a mistake.
@@ -419,10 +537,37 @@ export async function book(
      * Nothing to spend when re-booking — that family already holds one.
      */
     const bumpSerial = previousSerial === undefined;
-    if (bumpSerial || (!requireApproval && roomFor)) {
+    if (bumpSerial || holds) {
       tx.update(eventRef, {
         ...(bumpSerial ? { registrationSerial: serial } : {}),
-        ...(!requireApproval && roomFor ? { registeredCount: taken + seats } : {}),
+        ...(holds ? { registeredCount: taken + seats } : {}),
+        // The coach's load moves in the same write as the seat count, for
+        // exactly the same reason: two families booking in the same second
+        // must not both be given the last six places on Bus A.
+        ...(holds && bus ? { busLoad: occupyBus(current.busLoad, bus, seats) } : {}),
+      });
+    }
+
+    /*
+     * The ID numbers, in their own document and written in the same
+     * transaction.
+     *
+     * Same transaction so a booking never exists without the numbers it was
+     * made with - a half-written pair would have the organiser chasing a
+     * family for something they already typed. Written only where the event
+     * asks and something was actually given: an event that asks for nothing
+     * leaves no document here at all.
+     */
+    if (idEntries.length > 0) {
+      tx.set(doc(db, COLLECTIONS.bookingIdNumbers, registrationId), {
+        registrationId,
+        eventId: event.id,
+        userId: user.uid,
+        entries: idEntries,
+        deleted: false,
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+        createdBy: user.uid,
       });
     }
   });
@@ -502,6 +647,7 @@ export async function confirmBooking(
   // fetched there, and a second read afterwards could see a different one.
   let whatsappLink: string | null = null;
   let eventNow: CalendarEvent | null = null;
+  let assignedBus: string | null = registration.bus ?? null;
 
   await runTransaction(db, async (tx) => {
     const fresh = await tx.get(eventRef);
@@ -558,7 +704,22 @@ export async function confirmBooking(
       confirmedBy: actor.uid,
       updatedAt: serverTimestamp(),
     });
-    tx.update(eventRef, { registeredCount: taken + registration.seats });
+    // Approving is the moment the places are actually taken, so it is also
+    // the moment a coach is chosen. A request waiting on the organiser was
+    // holding neither.
+    assignedBus =
+      registration.bus ??
+      allocateBus(current.registration, current.busLoad, registration.seats);
+    if (assignedBus && assignedBus !== registration.bus) {
+      tx.update(bookingRef, { bus: assignedBus });
+    }
+
+    tx.update(eventRef, {
+      registeredCount: taken + registration.seats,
+      ...(assignedBus && assignedBus !== registration.bus
+        ? { busLoad: occupyBus(current.busLoad, assignedBus, registration.seats) }
+        : {}),
+    });
   });
   forgetBookings();
 
@@ -585,6 +746,7 @@ export async function confirmBooking(
     {
       ...registration,
       status: settledAlready ? 'confirmed' : 'awaitingPayment',
+      bus: assignedBus,
     },
     eventNow
   );
@@ -699,11 +861,22 @@ export async function cancel(
      */
     const heldSeats = before === 'confirmed' || before === 'awaitingPayment';
     if (fresh.exists() && heldSeats) {
-      const taken = (fresh.data() as CalendarEvent).registeredCount ?? 0;
+      const current = fresh.data() as CalendarEvent;
+      const taken = current.registeredCount ?? 0;
       // Clamped at zero: a count that has drifted must not be driven negative
       // by a cancellation, which would then let the event oversell.
-      tx.update(eventRef, { registeredCount: Math.max(0, taken - (Number(live.seats) || 0)) });
+      tx.update(eventRef, {
+        registeredCount: Math.max(0, taken - (Number(live.seats) || 0)),
+        // The coach gives its places back in the same write. A cancelled
+        // family left occupying six seats on Bus A is six people who are
+        // then told the bus is full.
+        ...(live.bus
+          ? { busLoad: releaseBus(current.busLoad, live.bus, Number(live.seats) || 0) }
+          : {}),
+      });
     }
+    // The booking keeps no coach: it is not travelling.
+    if (live.bus) tx.update(bookingRef, { bus: null });
   });
   forgetBookings();
   await refreshPublicTicket(registration.id);
@@ -892,6 +1065,9 @@ export async function syncPublicTicket(
       seats: registration.seats,
       status: registration.status,
       paid: registration.paid === true,
+      // For the steward at the coach door, who has the ticket in front of
+      // them and no account to read it with.
+      bus: registration.bus ?? null,
     },
     { actorId: registration.userId }
   ).catch((error: unknown) => {
@@ -1102,7 +1278,7 @@ export function splitParty(registration: EventRegistration): {
 
 export async function updateBooking(
   registration: EventRegistration,
-  party: { name: string; gender: Gender; ageGroup: AgeGroup }[],
+  party: { name: string; gender: Gender; ageGroup: AgeGroup; idNumber?: string }[],
   reference: string,
   actor: AppUser
 ): Promise<void> {
@@ -1146,16 +1322,62 @@ export async function updateBooking(
       throw new AppError('event.notEnoughSeats', 'failed-precondition');
     }
 
+    /*
+     * The coach, re-checked against the party's new size.
+     *
+     * A party that grew may no longer fit where it was sitting, and one that
+     * shrank has places to give back. Both are settled by taking this
+     * booking off its coach first and then seating it again, preferring the
+     * coach it was already on - a family told "Bus B" last week should not
+     * be moved because they dropped one place.
+     */
+    const freed = releaseBus(event.busLoad, live.bus, Number(live.seats) || 0);
+    const bus = holds
+      ? allocateBus(settings, freed, participants.length, live.bus)
+      : null;
+
     tx.update(bookingRef, {
       participants,
       seats: participants.length,
       amount,
       reference: reference.trim() || null,
+      bus,
       updatedAt: serverTimestamp(),
     });
 
-    if (holds && delta !== 0) {
-      tx.update(eventRef, { registeredCount: Math.max(0, taken + delta) });
+    const movedCoach = holds && (bus !== live.bus || delta !== 0);
+    if ((holds && delta !== 0) || movedCoach) {
+      tx.update(eventRef, {
+        ...(holds && delta !== 0 ? { registeredCount: Math.max(0, taken + delta) } : {}),
+        ...(movedCoach ? { busLoad: occupyBus(freed, bus, participants.length) } : {}),
+      });
+    }
+
+    /*
+     * The ID numbers are rewritten wholesale, or cleared.
+     *
+     * Wholesale because the party itself was rewritten wholesale: a name
+     * removed must not leave its number behind attached to nobody. Cleared
+     * when the event no longer asks or nothing was given, which is how a
+     * number typed in by mistake is taken back out.
+     */
+    const idRef = doc(db, COLLECTIONS.bookingIdNumbers, registration.id);
+    const idEntries = settings.participantIdLabel
+      ? named
+          .map((p) => ({ name: p.name.trim(), idNumber: String(p.idNumber ?? '').trim() }))
+          .filter((entry) => entry.idNumber.length > 0)
+      : [];
+    if (idEntries.length > 0) {
+      tx.set(idRef, {
+        registrationId: registration.id,
+        eventId: registration.eventId,
+        userId: live.userId,
+        entries: idEntries,
+        deleted: false,
+        updatedAt: serverTimestamp(),
+      }, { merge: true });
+    } else {
+      tx.delete(idRef);
     }
   });
 
@@ -1171,6 +1393,91 @@ export async function updateBooking(
     documentId: registration.id,
     summary: `Edited ${registration.userName}'s booking for "${registration.eventTitle}" (${named.length} place(s))`,
   });
+}
+
+/**
+ * Moves one party to another coach, by hand.
+ *
+ * Automatic allocation fills the buses in order, which is right for nearly
+ * everybody and wrong for the cases an organiser can see and a rule cannot:
+ * a grandmother who should travel with her daughter's family, two parties
+ * who asked to be together, a coach being kept for people boarding late.
+ *
+ * REFUSED WHEN THE COACH CANNOT TAKE THEM. An organiser who wants fifty-nine
+ * people on a fifty-eight-seat bus is not expressing a preference, they are
+ * making a mistake that is only discovered at the roadside. Raising the
+ * seats per coach is the deliberate version of that, with a number attached.
+ *
+ * Passing null takes them off every coach, which is how somebody travelling
+ * by their own car is recorded.
+ */
+export async function moveToBus(
+  registration: EventRegistration,
+  bus: string | null,
+  actor: AppUser
+): Promise<void> {
+  const eventRef = doc(db, COLLECTIONS.calendarEvents, registration.eventId);
+  const bookingRef = doc(db, COLLECTIONS.eventRegistrations, registration.id);
+
+  await runTransaction(db, async (tx) => {
+    const eventSnap = await tx.get(eventRef);
+    const bookingSnap = await tx.get(bookingRef);
+    if (!eventSnap.exists() || !bookingSnap.exists()) {
+      throw new AppError('errors.notFound', 'not-found');
+    }
+
+    const event = eventSnap.data() as CalendarEvent;
+    const live = bookingSnap.data() as EventRegistration;
+    const seats = Number(live.seats) || 0;
+    if (bus === (live.bus ?? null)) return;
+
+    // Off the old coach first, so a move within the same event cannot count
+    // this party on two buses at once.
+    const freed = releaseBus(event.busLoad, live.bus, seats);
+
+    if (bus) {
+      const buses = busesOf(event.registration);
+      if (!buses.includes(bus)) throw new AppError('errors.notFound', 'not-found');
+      const room = busSeatsOf(event.registration) - (Number(freed[bus]) || 0);
+      if (seats > room) throw new AppError('event.notEnoughSeats', 'failed-precondition');
+    }
+
+    tx.update(bookingRef, { bus, updatedAt: serverTimestamp() });
+    tx.update(eventRef, { busLoad: occupyBus(freed, bus, seats) });
+  });
+
+  forgetBookings();
+  forgetCollection(COLLECTIONS.calendarEvents);
+  await refreshPublicTicket(registration.id);
+
+  void audit.log({
+    actor,
+    action: 'UPDATE',
+    collection: COLLECTIONS.eventRegistrations,
+    documentId: registration.id,
+    summary: bus
+      ? `Moved ${registration.userName}'s party to ${bus} for "${registration.eventTitle}"`
+      : `Took ${registration.userName}'s party off the coaches for "${registration.eventTitle}"`,
+  });
+}
+
+/**
+ * The ID numbers given for one booking.
+ *
+ * Read on demand, one booking at a time, and never listed. The rules refuse
+ * a query here at all - there is no `allow list` - so a screen wanting every
+ * family's numbers at once cannot have them, which is the point. An admin
+ * opening one booking is a deliberate act about one family.
+ *
+ * Null when the event asks for no numbers, when the family gave none, or
+ * when the reader is not entitled to them. The caller cannot tell those
+ * apart and does not need to: in all three the answer is that there is
+ * nothing to show.
+ */
+export function idNumbersFor(registrationId: string): Promise<BookingIdNumbers | null> {
+  return getById<BookingIdNumbers>(COLLECTIONS.bookingIdNumbers, registrationId).catch(
+    () => null
+  );
 }
 
 /**
@@ -1193,6 +1500,11 @@ export async function deleteBooking(
   await deleteDoc(doc(db, COLLECTIONS.publicTickets, ticketCode(registration.id))).catch(
     () => undefined
   );
+  // And the ID numbers. Government ID numbers outliving the booking they
+  // were given for are numbers nobody decided to keep.
+  await deleteDoc(doc(db, COLLECTIONS.bookingIdNumbers, registration.id)).catch(
+    () => undefined
+  );
   await deleteDoc(doc(db, COLLECTIONS.eventRegistrations, registration.id));
 
   if (registration.status === 'confirmed' || registration.status === 'awaitingPayment') {
@@ -1200,6 +1512,11 @@ export async function deleteBooking(
     if (event) {
       await updateDocById<CalendarEvent>(COLLECTIONS.calendarEvents, registration.eventId, {
         registeredCount: Math.max(0, (event.registeredCount ?? 0) - (registration.seats || 0)),
+        // The coach gets its places back too, or the next family is told a
+        // bus is full on behalf of somebody who no longer exists.
+        ...(registration.bus
+          ? { busLoad: releaseBus(event.busLoad, registration.bus, registration.seats || 0) }
+          : {}),
       } as Partial<CalendarEvent>);
     }
   }
@@ -1259,12 +1576,16 @@ export async function deleteAllForEvent(
     await deleteDoc(doc(db, COLLECTIONS.publicTickets, ticketCode(row.id))).catch(
       () => undefined
     );
+    await deleteDoc(doc(db, COLLECTIONS.bookingIdNumbers, row.id)).catch(() => undefined);
     await deleteDoc(doc(db, COLLECTIONS.eventRegistrations, row.id));
   }
 
   if (page.items.length > 0) {
     await updateDocById<CalendarEvent>(COLLECTIONS.calendarEvents, event.id, {
       registeredCount: 0,
+      // Every coach empties with them. Loads left behind would have the
+      // first family of the next intake told Bus A is full.
+      busLoad: {},
     } as Partial<CalendarEvent>);
   }
 
@@ -1325,6 +1646,11 @@ export function toCsv(
     'Participant',
     'Gender',
     'Age group',
+    // Against every name rather than the first of a family. This is the
+    // sheet somebody stands at a coach door with, ticking people aboard one
+    // at a time, and a blank beside a child's name is a question they have
+    // to look up the page to answer.
+    'Bus',
     ...(hideAll
       ? []
       : [
@@ -1375,6 +1701,7 @@ export function toCsv(
         person.name,
         person.gender,
         person.ageGroup,
+        row.bus ?? '',
         ...(hideAll
           ? []
           : hidden(row)
