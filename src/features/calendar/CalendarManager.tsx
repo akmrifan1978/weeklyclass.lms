@@ -100,6 +100,11 @@ interface EventForm {
    */
   hideAmount: boolean;
   referenceLabel: string;
+  /** Label for an ID asked of every participant. Empty asks for none. */
+  participantIdLabel: string;
+  /** The coaches, comma separated, exactly as the organiser names them. */
+  buses: string;
+  busSeats: string;
   whatsappLink: string;
 }
 
@@ -131,6 +136,9 @@ const EMPTY: EventForm = {
   hideAmount: false,
   prices: { infant: '', child: '', teenage: '', adult: '' },
   referenceLabel: '',
+  participantIdLabel: '',
+  buses: '',
+  busSeats: '',
   whatsappLink: '',
 };
 
@@ -307,6 +315,9 @@ export function CalendarManager({ classScope }: { classScope?: string[] }) {
         hideAmount: event.registration?.hideAmount === true,
         prices: bandsToForm(event.registration?.pricesByAgeGroup),
         referenceLabel: event.registration?.referenceLabel ?? '',
+        participantIdLabel: event.registration?.participantIdLabel ?? '',
+        buses: (event.registration?.buses ?? []).join(', '),
+        busSeats: event.registration?.busSeats ? String(event.registration.busSeats) : '',
         whatsappLink: event.registration?.whatsappLink ?? '',
         status: event.status,
       })}
@@ -361,6 +372,16 @@ export function CalendarManager({ classScope }: { classScope?: string[] }) {
                       ? bandsFromForm(form.prices)
                       : undefined,
                   referenceLabel: form.referenceLabel.trim() || null,
+                  participantIdLabel: form.participantIdLabel.trim() || null,
+                  // Split on commas and emptied of blanks, so a trailing comma
+                  // cannot create a coach with no name for somebody to be put
+                  // on. No names at all means this event runs no coaches, and
+                  // nothing about buses appears anywhere.
+                  buses: form.buses
+                    .split(',')
+                    .map((name) => name.trim())
+                    .filter(Boolean),
+                  busSeats: Number(form.busSeats) > 0 ? Math.floor(Number(form.busSeats)) : null,
                   whatsappLink: whatsappGroupLink(form.whatsappLink).link,
                   // Nothing to hide on a free event, and a flag left set
                   // would quietly suppress the "Free" chip if the event later
@@ -692,6 +713,44 @@ export function CalendarManager({ classScope }: { classScope?: string[] }) {
                 icon="card-outline"
                 hint={t('event.referenceLabelHint')}
               />
+
+              {/* Asked of every participant rather than once per booking, and
+                  labelled in the organiser's own words - so a trip that needs
+                  passport numbers rather than Iqama numbers needs no code, and
+                  nothing here has to be translated into four languages.
+
+                  The numbers themselves never touch the booking document. See
+                  bookingIdNumbers: a document is granted whole or not at all,
+                  and a government ID number on a booking would be readable by
+                  everybody who may read a door list. */}
+              <TextField
+                label={t('event.participantIdLabelField')}
+                value={form.participantIdLabel}
+                onChangeText={(v) => set('participantIdLabel', v)}
+                icon="id-card-outline"
+                hint={t('event.participantIdLabelHint')}
+              />
+
+              {/* Named by the organiser, in order of filling. A party is seated
+                  whole on the first coach with room for all of it. */}
+              <TextField
+                label={t('event.busesField')}
+                value={form.buses}
+                onChangeText={(v) => set('buses', v)}
+                icon="bus-outline"
+                placeholder="Bus A, Bus B, Bus C"
+                hint={t('event.busesHint')}
+              />
+              {form.buses.trim() ? (
+                <TextField
+                  label={t('event.busSeatsField')}
+                  value={form.busSeats}
+                  onChangeText={(v) => set('busSeats', v.replace(/[^0-9]/g, ''))}
+                  keyboardType="number-pad"
+                  icon="people-outline"
+                  hint={t('event.busSeatsHint')}
+                />
+              ) : null}
 
               {/* Handed to people who book, and to nobody else. Left empty, no
                   WhatsApp appears anywhere — on the ticket, in the confirmation

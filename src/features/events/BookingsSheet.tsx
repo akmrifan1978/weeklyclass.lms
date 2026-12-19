@@ -10,8 +10,8 @@ import { colors, fontSize, fontWeight, radius, spacing } from '@/constants/theme
 import { friendlyMessage } from '@/utils/errors';
 import { printDocument, saveTextFile, safeFilename } from '@/utils/download';
 import * as bookings from '@/services/eventRegistrationService';
-import { BookingSheet } from './BookingSheet';
-import type { CalendarEvent, EventRegistration } from '@/types';
+import { BookingSheet, type PartyMember } from './BookingSheet';
+import type { AgeGroup, CalendarEvent, EventRegistration, Gender } from '@/types';
 import {
   Button,
   ConfirmDialog,
@@ -30,6 +30,42 @@ import {
  * hiding cancel behind a menu. An organiser turning people away is doing
  * something as ordinary as letting them in.
  */
+/**
+ * Puts each person's stored ID number back beside their name for the form.
+ *
+ * Matched BY NAME rather than by position. The numbers live in their own
+ * document - see bookingIdNumbers - so the two lists are only ever as
+ * aligned as the last edit left them, and a family who had somebody removed
+ * would otherwise have every number after that point attached to the wrong
+ * person. A name with no stored number simply has none, which is how a
+ * participant added since the numbers were collected reads.
+ */
+function withIdNumbers(
+  split: ReturnType<typeof bookings.splitParty>,
+  entries: { name: string; idNumber: string }[],
+  rest: { reference: string }
+): {
+  booker: {
+    name: string;
+    gender: Gender;
+    ageGroup: AgeGroup;
+    attending: boolean;
+    idNumber?: string;
+  };
+  family: PartyMember[];
+  reference: string;
+} {
+  const key = (value: string): string => value.trim().replace(/\s+/g, ' ').toLowerCase();
+  const found = (name: string): string =>
+    entries.find((entry) => key(entry.name) === key(name))?.idNumber ?? '';
+
+  return {
+    booker: { ...split.booker, idNumber: found(split.booker.name) },
+    family: split.family.map((person) => ({ ...person, idNumber: found(person.name) })),
+    ...rest,
+  };
+}
+
 export function BookingsSheet({
   event,
   visible,
@@ -57,6 +93,27 @@ export function BookingsSheet({
   const [deletingAll, setDeletingAll] = useState(false);
   const [confirmDeleteOne, setConfirmDeleteOne] = useState<EventRegistration | null>(null);
   const [editingBooking, setEditingBooking] = useState<EventRegistration | null>(null);
+  /**
+   * The ID numbers for the booking being edited, fetched when it is opened.
+   *
+   * Fetched one booking at a time rather than for the whole list, which is
+   * both what the rules allow - `bookingIdNumbers` has no list rule at all -
+   * and what is right: a screenful of government ID numbers is not something
+   * to have on display while somebody walks past.
+   */
+  const [editingIds, setEditingIds] = useState<{ name: string; idNumber: string }[]>([]);
+  const [movingBus, setMovingBus] = useState<EventRegistration | null>(null);
+
+  const buses = bookings.busesOf(event?.registration);
+  const idLabel = event?.registration?.participantIdLabel?.trim() ?? '';
+
+  /** Opens the edit form, with this booking's numbers already in it. */
+  const openEdit = async (row: EventRegistration): Promise<void> => {
+    // Only where the event asks for them. An event that asks for none must
+    // not spend a read discovering that on every edit.
+    setEditingIds(idLabel ? ((await bookings.idNumbersFor(row.id))?.entries ?? []) : []);
+    setEditingBooking(row);
+  };
 
   const load = useCallback(async () => {
     if (!event) return [] as EventRegistration[];
@@ -250,6 +307,10 @@ export function BookingsSheet({
                   }
                 />
                 <Chip label={t('event.seatsCount', { count: row.seats })} tone="muted" />
+                {/* The coach, in the organiser's own words - "Bus A" is what
+                    they typed, so it needs no label and no translating. Shown
+                    only on an event that runs coaches. */}
+                {row.bus ? <Chip label={row.bus} tone="success" /> : null}
                 {/* The figure, only where the event has one to show.
                     On an event whose contribution is agreed with each family
                     this chip was reading a zero on every booking taken since
@@ -390,13 +451,26 @@ export function BookingsSheet({
                 {/* Correcting the booking itself — who is coming, which band
                     they are in, the reference. Not offered on a cancelled one,
                     which the database refuses to change at all. */}
+                {/* Automatic allocation is right for nearly everybody. This is
+                    for the cases the organiser can see and a rule cannot - a
+                    grandmother who should travel with her daughter's family. */}
+                {isAdmin && buses.length > 0 && row.status !== 'cancelled' ? (
+                  <Button
+                    label={t('event.moveToBus')}
+                    icon="bus-outline"
+                    size="sm"
+                    variant="outline"
+                    onPress={() => setMovingBus(row)}
+                  />
+                ) : null}
+
                 {isAdmin && row.status !== 'cancelled' ? (
                   <Button
                     label={t('common.edit')}
                     icon="create-outline"
                     size="sm"
                     variant="outline"
-                    onPress={() => setEditingBooking(row)}
+                    onPress={() => void openEdit(row)}
                   />
                 ) : null}
 
@@ -538,13 +612,9 @@ export function BookingsSheet({
           visible
           submitting={busyId === editingBooking.id}
           onClose={() => setEditingBooking(null)}
-          editing={{
-            // Which place is the booker's own is a question about the stored
-            // party, so it is answered beside the data rather than guessed in
-            // the form - see splitParty.
-            ...bookings.splitParty(editingBooking),
+          editing={withIdNumbers(bookings.splitParty(editingBooking), editingIds, {
             reference: editingBooking.reference ?? '',
-          }}
+          })}
           onConfirm={async (party, reference) => {
             const row = editingBooking;
             if (!row || !user) return;
@@ -556,6 +626,36 @@ export function BookingsSheet({
           }}
         />
       ) : null}
+
+      {/* One coach at a time, from a list of the coaches this event actually
+          runs. "None" is a real choice: it is how a family travelling in
+          their own car is recorded, and it gives their places back. */}
+      <FormSheet
+        visible={Boolean(movingBus)}
+        title={t('event.moveToBus')}
+        onClose={() => setMovingBus(null)}
+      >
+        <View style={styles.busList}>
+          {[...buses, ''].map((bus) => (
+            <Button
+              key={bus || 'none'}
+              label={bus || t('event.noBus')}
+              icon={movingBus?.bus === (bus || null) ? 'checkmark-circle' : 'bus-outline'}
+              variant={movingBus?.bus === (bus || null) ? 'primary' : 'outline'}
+              loading={busyId === movingBus?.id}
+              onPress={() => {
+                const target = movingBus;
+                if (!target || !user) return;
+                void run(target, async () => {
+                  await bookings.moveToBus(target, bus || null, user);
+                  toast.success(bus || t('event.noBus'));
+                  setMovingBus(null);
+                });
+              }}
+            />
+          ))}
+        </View>
+      </FormSheet>
 
       <ConfirmDialog
         visible={Boolean(confirmDeleteOne)}
@@ -683,6 +783,7 @@ function Chip({
 }
 
 const styles = StyleSheet.create({
+  busList: { gap: spacing.sm },
   sheetFact: {
     fontSize: fontSize.sm,
     color: colors.textSecondary,

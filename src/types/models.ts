@@ -471,6 +471,34 @@ export interface EventRegistrationSettings {
    * border. Absent means the field is not shown at all.
    */
   referenceLabel?: string | null;
+  /**
+   * Label for an ID number asked of EVERY participant, the booker included -
+   * "Iqama Number" on a Umrah package, "Passport No." on a trip that leaves
+   * the country. Absent means nobody is asked for one.
+   *
+   * A LABEL THE ORGANISER TYPES, like `referenceLabel` above and for the
+   * same two reasons. It is their words in their language, so nothing here
+   * has to be translated into four; and what a trip must collect differs by
+   * trip, so a fixed "Iqama" field would be wrong the first time somebody
+   * runs a coach to Bahrain.
+   *
+   * THE NUMBERS THEMSELVES ARE NOT STORED ON THE BOOKING. They live in
+   * `bookingIdNumbers`, one document per booking, because a document is
+   * granted whole or not at all and these must not be readable by everybody
+   * who may read a door list.
+   */
+  participantIdLabel?: string | null;
+  /**
+   * The coaches this event travels on, in the order they are filled.
+   *
+   * NAMED BY THE ORGANISER - "Bus A", "Bus B" - rather than generated, so
+   * the words on a family's ticket are words somebody chose, in the language
+   * they chose them in. Absent or empty means this event has no coaches and
+   * nothing about buses appears anywhere.
+   */
+  buses?: string[] | null;
+  /** How many places each coach holds. Every coach is assumed the same. */
+  busSeats?: number | null;
   /** Shown in place of the usual "registration closed" wording. */
   note?: string | null;
   /**
@@ -576,6 +604,16 @@ export interface PublicTicket extends BaseDoc {
   seats: number;
   status: BookingStatus;
   paid?: boolean;
+  /**
+   * Which coach, by name.
+   *
+   * It belongs on a document a stranger may read because the person who
+   * needs it most is the steward at the coach door, who has the ticket in
+   * front of them and no account. "Bus B" identifies a vehicle, not a
+   * person: it is the one fact here that is useless to anybody who is not
+   * standing beside that bus.
+   */
+  bus?: string | null;
 }
 
 /**
@@ -620,6 +658,41 @@ export interface PromoCode extends BaseDoc {
   expiresOn?: string | null;
   /** Who it was given to, or why. For the organiser's own records. */
   note?: string | null;
+}
+
+/**
+ * The ID numbers given for one booking's participants.
+ *
+ * ITS OWN DOCUMENT, not a field on the booking, and that is the entire
+ * design. Firestore grants a document whole or not at all, so an Iqama
+ * number written onto a registration is readable by everyone who may read
+ * registrations - which is every member of staff who helps at a door. A
+ * government ID number is not door-list material.
+ *
+ * Here it can be granted to admins and to the family it describes, and to
+ * nobody else. The same reasoning built `PublicTicket`, from the other end:
+ * what a stranger may read has to be a document holding only that.
+ *
+ * THE DOCUMENT ID IS THE REGISTRATION ID. No query, and no way for a
+ * booking and its numbers to drift apart.
+ *
+ * Written only where the event asks for one - see `participantIdLabel`. An
+ * event that asks for nothing has no document here at all, which is the
+ * cheapest possible way to store nothing.
+ */
+export interface BookingIdNumbers extends BaseDoc {
+  registrationId: string;
+  eventId: string;
+  /** The account that booked. The rules read this to grant the family. */
+  userId: string;
+  /**
+   * One entry per participant, in booking order.
+   *
+   * The name travels with the number because the two are useless apart: a
+   * list of five numbers tells nobody which belongs to the child. Matching
+   * by position alone would break the first time a party is edited.
+   */
+  entries: { name: string; idNumber: string }[];
 }
 
 export interface EventFinanceEntry extends BaseDoc {
@@ -694,6 +767,19 @@ export interface EventRegistration extends BaseDoc {
    * backfilled.
    */
   serial?: number;
+  /**
+   * The coach this party travels on, by name, or null for none.
+   *
+   * ONE COACH FOR THE WHOLE PARTY, always. A family split over two buses is
+   * a family that will not board, so a party that does not fit in what is
+   * left of a coach is put on the next one with room rather than divided -
+   * the gap it leaves behind is filled by the next booking small enough.
+   *
+   * Null is a real answer and not a fault: it means every coach was too
+   * full to take this party whole, which the organiser needs to see rather
+   * than have papered over.
+   */
+  bus?: string | null;
   /**
    * The code that admitted this party free, and what it would have cost.
    *
@@ -862,6 +948,16 @@ export interface CalendarEvent extends BaseDoc {
    * transaction, which is the only thing that may change it.
    */
   registeredCount?: number;
+  /**
+   * Places taken on each coach, keyed by the coach's name.
+   *
+   * Here on the event for the same reason `registeredCount` is: the booking
+   * transaction already reads and writes this document, so a coach cannot be
+   * oversold by two families pressing Book in the same second. Counting it
+   * instead by reading every booking would be a query inside a transaction
+   * that retries, which is both slow and wrong.
+   */
+  busLoad?: Record<string, number>;
   /**
    * The last registration number handed out for this event.
    *

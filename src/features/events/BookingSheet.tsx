@@ -35,6 +35,14 @@ export interface PartyMember {
   name: string;
   gender: Gender;
   ageGroup: AgeGroup;
+  /**
+   * An ID number for this person, where the event asks for one.
+   *
+   * Travels with the party through the form and is split off by the service:
+   * it is never written onto the booking document, which far more people may
+   * read than should hold a list of government ID numbers.
+   */
+  idNumber?: string;
 }
 
 export function BookingSheet({
@@ -74,7 +82,13 @@ export function BookingSheet({
    * is answered there.
    */
   editing?: {
-    booker: { name: string; gender: Gender; ageGroup: AgeGroup; attending: boolean };
+    booker: {
+      name: string;
+      gender: Gender;
+      ageGroup: AgeGroup;
+      attending: boolean;
+      idNumber?: string;
+    };
     family: PartyMember[];
     reference: string;
   } | null;
@@ -102,6 +116,7 @@ export function BookingSheet({
    * is a meal cooked for nobody.
    */
   const [selfAttending, setSelfAttending] = useState(editing?.booker.attending ?? true);
+  const [selfId, setSelfId] = useState(editing?.booker.idNumber ?? '');
 
   /**
    * The promo code, checked while it is being typed rather than on submit.
@@ -146,6 +161,14 @@ export function BookingSheet({
    * rather than a setting somebody has to remember everywhere.
    */
   const hideAmount = settings ? bookings.hidesAmount(settings) : false;
+  /**
+   * The ID this event asks of each participant, in the organiser's words.
+   *
+   * Empty means the event asks for none and not one field appears. The label
+   * is theirs rather than ours so an Umrah package can ask for an Iqama and a
+   * coach to Bahrain can ask for a passport, with no code between them.
+   */
+  const idLabel = settings?.participantIdLabel?.trim() ?? '';
 
   /*
     The band name is the label and the ages it covers are the description, so
@@ -197,7 +220,9 @@ export function BookingSheet({
   // first name on the booking becomes whoever is actually bringing it to the
   // door - which is the name the report and the door list then show.
   const party: PartyMember[] = [
-    ...(selfAttending ? [{ name: selfName, gender: selfGender, ageGroup: selfAge }] : []),
+    ...(selfAttending
+      ? [{ name: selfName, gender: selfGender, ageGroup: selfAge, idNumber: selfId }]
+      : []),
     ...family,
   ];
   const named = party.filter((p) => p.name.trim().length > 0);
@@ -315,6 +340,21 @@ export function BookingSheet({
           onPress={() => setSelfAttending((on) => !on)}
         />
       </View>
+      {/* Asked of the booker too, which is the whole of "including main
+          participant": a trip manifest with every name but the person who
+          organised it is a manifest that fails at the airport. Not asked when
+          they are not travelling. */}
+      {idLabel && selfAttending ? (
+        <TextField
+          label={idLabel}
+          value={selfId}
+          onChangeText={setSelfId}
+          icon="id-card-outline"
+          autoCapitalize="characters"
+          containerStyle={{ marginTop: spacing.sm }}
+        />
+      ) : null}
+
       {/* Not said to somebody who is not taking a place: which band they would
           have been charged in is no longer a question about them. */}
       {derivedAge || editing || !selfAttending ? null : (
@@ -380,7 +420,8 @@ export function BookingSheet({
       ) : null}
 
       {family.map((member, index) => (
-        <View key={index} style={styles.memberRow}>
+        <View key={index} style={styles.member}>
+        <View style={styles.memberRow}>
           <TextField
             value={member.name}
             onChangeText={(v) =>
@@ -419,6 +460,24 @@ export function BookingSheet({
             background={colors.dangerSoft}
             onPress={() => setFamily((rows) => rows.filter((_, i) => i !== index))}
           />
+        </View>
+        {/* On its own line rather than a fifth control squeezed into the row
+            above: an Iqama number is ten digits and a field that shows four
+            of them at a time is a field people mistype. */}
+        {idLabel ? (
+          <TextField
+            label={idLabel}
+            value={member.idNumber ?? ''}
+            onChangeText={(v) =>
+              setFamily((rows) =>
+                rows.map((r, i) => (i === index ? { ...r, idNumber: v } : r))
+              )
+            }
+            icon="id-card-outline"
+            autoCapitalize="characters"
+            containerStyle={{ marginTop: spacing.sm, marginBottom: 0 }}
+          />
+        ) : null}
         </View>
       ))}
 
@@ -572,6 +631,7 @@ const styles = StyleSheet.create({
     gap: spacing.sm,
     marginBottom: spacing.md,
   },
+  member: { marginBottom: spacing.md },
   priceTable: {
     backgroundColor: colors.surfaceMuted,
     borderRadius: radius.md,

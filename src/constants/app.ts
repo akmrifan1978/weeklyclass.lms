@@ -19,6 +19,21 @@ export const COLLECTIONS = {
    * eventRegistrationService.syncPublicTicket for what it may and may not hold.
    */
   publicTickets: 'publicTickets',
+  /**
+   * The ID numbers given for one booking's participants, kept APART from
+   * the booking itself.
+   *
+   * Not a field on the registration, and the separation is the whole point:
+   * a Firestore document is granted whole or not at all, so an Iqama number
+   * stored on a booking is readable by everybody who may read bookings -
+   * which is every member of staff who works a door. Government ID numbers
+   * are not door-list material. In their own document they can be granted
+   * to admins and to the family they belong to, and to nobody else.
+   *
+   * THE DOCUMENT ID IS THE REGISTRATION ID, so there is no query to run and
+   * no way for the two to drift apart.
+   */
+  bookingIdNumbers: 'bookingIdNumbers',
   /** One event's income and expenses. Never more than one event per row. */
   eventFinance: 'eventFinance',
   /**
