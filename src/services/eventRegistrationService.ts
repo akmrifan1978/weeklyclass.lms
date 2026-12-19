@@ -33,6 +33,7 @@ import { ageRangeShort, formatDate } from '@/utils/date';
 import * as audit from './auditService';
 import { formatPhone } from '@/utils/phone';
 import {
+  money,
   netReceivedOn,
   outstandingOn,
   paymentStateOf,
@@ -1055,6 +1056,50 @@ export function setPaid(
  * the same reason booking is: the hall does not get bigger because the edit
  * came from an admin.
  */
+/**
+ * A booking's party, split into the booker's own place and everybody else's.
+ *
+ * THE BOOKER IS NO LONGER ALWAYS THE FIRST PARTICIPANT. They were, for as long
+ * as their place could not be given up; the edit form read `participants[0]`
+ * as theirs and `slice(1)` as the family. Once a father who cannot come can be
+ * taken off his own booking, the first entry is his wife - and that reading
+ * silently drops her the next time anybody opens the form.
+ *
+ * So the place is found by NAME rather than by position, against the name on
+ * the booking itself. Two people on one booking sharing a name is possible and
+ * costs nothing: the first is taken, which is the one that was the booker's by
+ * the old invariant anyway.
+ *
+ * A booking from before participants were recorded has no names to match, and
+ * its seats belong to somebody: the booker is reported as taking a place, which
+ * is what the form showed before any of this existed.
+ */
+export function splitParty(registration: EventRegistration): {
+  booker: { name: string; gender: Gender; ageGroup: AgeGroup; attending: boolean };
+  family: { name: string; gender: Gender; ageGroup: AgeGroup }[];
+} {
+  const key = (value: string): string => value.trim().replace(/\s+/g, ' ').toLowerCase();
+  const party = registration.participants ?? [];
+  const mine = party.findIndex((person) => key(person.name) === key(registration.userName));
+  const place = mine >= 0 ? party[mine] : null;
+
+  return {
+    booker: {
+      name: registration.userName,
+      gender: place?.gender ?? 'male',
+      ageGroup: place?.ageGroup ?? 'adult',
+      attending: place != null || party.length === 0,
+    },
+    family: party
+      .filter((_, index) => index !== mine)
+      .map((person) => ({
+        name: person.name,
+        gender: person.gender,
+        ageGroup: person.ageGroup,
+      })),
+  };
+}
+
 export async function updateBooking(
   registration: EventRegistration,
   party: { name: string; gender: Gender; ageGroup: AgeGroup }[],
@@ -1524,7 +1569,18 @@ export function toSummarySheet(
           `text-align:right;mso-number-format:'0.00';background:${ORANGE};border-color:${ORANGE};`
         )
       : '') +
-    '</tr></table></body></html>'
+    '</tr>' +
+    // Credit is stated only where there is some, and only on the copy that
+    // carries figures at all. A standing "Overpaid: 0" line teaches a reader
+    // to stop reading it.
+    (showMoney && model.credit > 0
+      ? banner(
+          `Overpaid ${money(model.credit)} ${currency} \u00b7 ${model.overpaid.join(', ')}` +
+            ' \u00b7 more received than the booking now asks for',
+          `font-size:10pt;color:${ORANGE};padding:8px;`
+        )
+      : '') +
+    '</table></body></html>'
   );
 }
 
@@ -1604,6 +1660,7 @@ export function toPrintableReport(
     'tfoot td.name{text-align:left}' +
     'tfoot td.grand{background:#ED5B03;border-color:#ED5B03}' +
     'tfoot td.m{text-align:right}' +
+    'p.credit{font-size:9pt;color:#ED5B03;margin:8px 0 0;font-weight:700}' +
     '</style></head><body>' +
     `<h1>${esc(model.title)}</h1>` +
     (model.subtitle ? `<p class="sub">${esc(model.subtitle)}</p>` : '') +
@@ -1629,7 +1686,16 @@ export function toPrintableReport(
       ? `<td class="m">${model.due}</td><td class="m">${model.paid}</td>` +
         `<td class="m grand">${model.balance}</td>`
       : '') +
-    '</tr></tfoot></table></body></html>'
+    '</tr></tfoot></table>' +
+    // The same statement the spreadsheet makes, so a committee reading the
+    // paper and an organiser reading the sheet are told about a credit by
+    // the same words.
+    (showMoney && model.credit > 0
+      ? `<p class="credit">Overpaid ${money(model.credit)} ${esc(currency)} \u00b7 ` +
+        `${esc(model.overpaid.join(', '))} \u00b7 ` +
+        'more received than the booking now asks for</p>'
+      : '') +
+    '</body></html>'
   );
 }
 
@@ -1644,6 +1710,17 @@ interface SummaryLine {
   due: number;
   paid: number;
   balance: number;
+  /**
+   * Received MORE than this booking now asks for.
+   *
+   * Its own figure rather than a negative balance, because the balance
+   * column means "still to collect" and one family's credit must not net
+   * off another family's debt in the total. It arises when a party shrinks
+   * after paying - a place dropped because somebody cannot come - and
+   * without a line of its own it is invisible: `outstandingOn` floors at
+   * zero, so an overpaid booking reads exactly like a settled one.
+   */
+  credit: number;
 }
 
 /**
@@ -1663,6 +1740,9 @@ function summaryModel(
   due: number;
   paid: number;
   balance: number;
+  credit: number;
+  /** Each overpaid booking, named, or empty when none is. */
+  overpaid: string[];
   currency: string;
   title: string;
   subtitle: string;
@@ -1708,6 +1788,7 @@ function summaryModel(
       due: Number(row.amount) || 0,
       paid: receivedOn(row),
       balance: outstandingOn(row),
+      credit: Math.max(0, receivedOn(row) - (Number(row.amount) || 0)),
     };
   });
 
@@ -1730,6 +1811,12 @@ function summaryModel(
     due: lines.reduce((sum, line) => sum + line.due, 0),
     paid: lines.reduce((sum, line) => sum + line.paid, 0),
     balance: lines.reduce((sum, line) => sum + line.balance, 0),
+    credit: lines.reduce((sum, line) => sum + line.credit, 0),
+    // Named rather than counted. "35 overpaid somewhere" sends somebody
+    // through fifty-two rows looking for it.
+    overpaid: lines
+      .filter((line) => line.credit > 0)
+      .map((line) => `${line.no} ${line.name} (${money(line.credit)})`),
     currency: event?.registration?.currency ?? '',
     title: event?.title ?? 'Event',
     subtitle: [when, event?.startTime, event?.venue ?? event?.location]

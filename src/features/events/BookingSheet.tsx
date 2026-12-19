@@ -60,22 +60,48 @@ export function BookingSheet({
    * signed-in person is the admin — seeding from them would quietly rewrite
    * whose booking it is. So in edit mode the party comes from the booking.
    *
-   * The booker's NAME still cannot be typed over. Their age band can, because
-   * that decides the price and getting it wrong is the commonest thing an
-   * organiser needs to put right.
+   * The booker's NAME still cannot be typed over. Their age band and gender
+   * can, because the band decides the price and getting it wrong is the
+   * commonest thing an organiser needs to put right - and because a booker
+   * whose place was taken off and later put back has no stored gender left
+   * to read, so without a control here it would silently become male.
+   *
+   * THE PARTY ARRIVES SPLIT, the booker's own place apart from everybody
+   * else's. It used to arrive as one list whose first entry was taken to be
+   * the booker - true until his place could be dropped, after which the
+   * first entry is his wife and slicing it off loses her. Which place is
+   * his is a question only the caller holding the booking can answer, so it
+   * is answered there.
    */
-  editing?: { party: PartyMember[]; reference: string; bookerName: string } | null;
+  editing?: {
+    booker: { name: string; gender: Gender; ageGroup: AgeGroup; attending: boolean };
+    family: PartyMember[];
+    reference: string;
+  } | null;
 }) {
   const { t } = useTranslation();
   const { user } = useAuth();
 
-  const [family, setFamily] = useState<PartyMember[]>(() =>
-    editing ? editing.party.slice(1) : []
-  );
+  const [family, setFamily] = useState<PartyMember[]>(() => editing?.family ?? []);
   const [reference, setReference] = useState(editing?.reference ?? '');
   const [editedSelfAge, setEditedSelfAge] = useState<AgeGroup>(
-    editing?.party[0]?.ageGroup ?? 'adult'
+    editing?.booker.ageGroup ?? 'adult'
   );
+  const [editedSelfGender, setEditedSelfGender] = useState<Gender>(
+    editing?.booker.gender ?? 'male'
+  );
+  /**
+   * Whether the booker is taking one of the places.
+   *
+   * Usually yes, and it was once ALWAYS yes - the booker was the first
+   * participant and nothing could remove them. That is wrong twice over: a
+   * father registering his wife and children while he works that evening was
+   * counted anyway, and when one of the fifty-two families already booked
+   * said the father could no longer come, there was no way to say so without
+   * deleting somebody else's name instead. A place that cannot be given up
+   * is a meal cooked for nobody.
+   */
+  const [selfAttending, setSelfAttending] = useState(editing?.booker.attending ?? true);
 
   /**
    * The promo code, checked while it is being typed rather than on submit.
@@ -158,22 +184,33 @@ export function BookingSheet({
    * from their date of birth rather than chosen, which removes the only way
    * that price could be got wrong on purpose.
    */
-  const selfGender: Gender = editing
-    ? (editing.party[0]?.gender ?? 'male')
-    : ((user?.gender as Gender) ?? 'male');
+  const selfGender: Gender = editing ? editedSelfGender : ((user?.gender as Gender) ?? 'male');
   const derivedAge = ageGroupFromDateOfBirth(user?.dateOfBirth);
   // No date of birth on file — teachers and admins have none — so the adult
   // band stands in. It charges rather than admits free, which is the safe
   // direction for a value nobody supplied.
   const selfAge: AgeGroup = editing ? editedSelfAge : (derivedAge ?? 'adult');
-  const selfName = editing ? editing.bookerName : (user?.fullName ?? '');
+  const selfName = editing ? editing.booker.name : (user?.fullName ?? '');
 
-  // The booker is always the first participant; the family rows follow.
+  // The booker leads the party when they are in it, and the family rows
+  // follow. With their place given up the list is the family alone, so the
+  // first name on the booking becomes whoever is actually bringing it to the
+  // door - which is the name the report and the door list then show.
   const party: PartyMember[] = [
-    { name: selfName, gender: selfGender, ageGroup: selfAge },
+    ...(selfAttending ? [{ name: selfName, gender: selfGender, ageGroup: selfAge }] : []),
     ...family,
   ];
   const named = party.filter((p) => p.name.trim().length > 0);
+  /**
+   * Nobody left on the booking.
+   *
+   * Reachable only now that the booker's place can be given up: a party of
+   * one who takes their own place off has emptied the booking. The service
+   * and the security rules both refuse it, but refusing it after the button
+   * is pressed means telling somebody their work is gone; the button simply
+   * does not offer itself instead.
+   */
+  const empty = named.length === 0;
   const total = settings ? bookings.quote(settings, named) : 0;
 
   const priceLabel = (group: AgeGroup) =>
@@ -186,6 +223,7 @@ export function BookingSheet({
       onClose={onClose}
       onSubmit={() => onConfirm(party, reference, promoState.ok ? promoCode : '')}
       submitting={submitting}
+      submitDisabled={empty}
       submitLabel={editing ? t('common.save') : t('event.confirmBooking')}
     >
       {event ? (
@@ -219,18 +257,35 @@ export function BookingSheet({
 
       <Text style={styles.label}>{t('event.mainParticipant')}</Text>
       <View style={styles.selfRow}>
-        <Text style={styles.selfName} numberOfLines={1}>
+        {/* Struck through rather than hidden when the place is given up. The
+            name is still whose booking this is - the person to telephone, and
+            the one the ticket is issued to - so taking it off the list must
+            not take it off the screen. A row that vanished would read as a
+            form that had lost it. */}
+        <Text
+          style={[styles.selfName, selfAttending ? null : styles.selfNameOff]}
+          numberOfLines={1}
+        >
           {selfName}
         </Text>
-        {editing ? (
+        {!selfAttending ? null : editing ? (
           // Editing: the band is a real choice, because correcting it is the
-          // commonest fix an organiser needs and it decides the price.
-          <Select<AgeGroup>
-            value={selfAge}
-            options={ageOptions}
-            onChange={(v) => setEditedSelfAge(v ?? 'adult')}
-            containerStyle={{ flex: 1, marginBottom: 0 }}
-          />
+          // commonest fix an organiser needs and it decides the price. The
+          // gender is a choice here too and nowhere else - see the prop.
+          <>
+            <Select<Gender>
+              value={selfGender}
+              options={genderOptions}
+              onChange={(v) => setEditedSelfGender(v ?? 'male')}
+              containerStyle={{ flex: 1, marginBottom: 0 }}
+            />
+            <Select<AgeGroup>
+              value={selfAge}
+              options={ageOptions}
+              onChange={(v) => setEditedSelfAge(v ?? 'adult')}
+              containerStyle={{ flex: 1, marginBottom: 0 }}
+            />
+          </>
         ) : (
           /* A chip rather than a disabled dropdown: a control that looks like it
              opens and does not is worse than something that never claimed to. */
@@ -247,8 +302,22 @@ export function BookingSheet({
             </Text>
           </View>
         )}
+        {/* The same control the family rows carry, on the row that could not
+            use it. Nothing is said in words about why somebody would press
+            it: the seat count below drops by one as they watch, which is the
+            whole of the explanation and needs no translating. */}
+        <IconButton
+          icon={selfAttending ? 'close-outline' : 'add'}
+          label={selfAttending ? t('common.remove') : t('common.add')}
+          size={34}
+          color={selfAttending ? colors.danger : brand.navy}
+          background={selfAttending ? colors.dangerSoft : colors.surfaceMuted}
+          onPress={() => setSelfAttending((on) => !on)}
+        />
       </View>
-      {derivedAge || editing ? null : (
+      {/* Not said to somebody who is not taking a place: which band they would
+          have been charged in is no longer a question about them. */}
+      {derivedAge || editing || !selfAttending ? null : (
         <Text style={styles.ageNote}>{t('event.ageAssumed')}</Text>
       )}
 
@@ -368,9 +437,15 @@ export function BookingSheet({
         </View>
       ) : null}
 
+      {/* Said where the count is, because the count is what says it: a party
+          reading zero is the thing being complained about. */}
+      {empty ? <Text style={styles.emptyNote}>{t('event.nobodyNamed')}</Text> : null}
+
       <View style={styles.totalRow}>
         <Text style={styles.totalLabel}>{t('event.totalSeats')}</Text>
-        <Text style={styles.totalSeats}>{named.length}</Text>
+        <Text style={[styles.totalSeats, empty ? styles.totalSeatsEmpty : null]}>
+          {named.length}
+        </Text>
       </View>
       {hideAmount ? (
         promoState.ok ? (
@@ -476,6 +551,9 @@ const styles = StyleSheet.create({
     marginBottom: spacing.lg,
   },
   selfName: { flex: 2, fontSize: fontSize.sm, color: colors.text, fontWeight: fontWeight.medium },
+  // Given up: still legible, plainly not counted. Grey alone would read as
+  // a field that is merely disabled.
+  selfNameOff: { textDecorationLine: 'line-through', color: colors.textMuted },
   familyHeader: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -524,6 +602,12 @@ const styles = StyleSheet.create({
   },
   struck: { textDecorationLine: 'line-through', color: colors.textMuted },
   totalSeats: { fontSize: fontSize.md, fontWeight: fontWeight.bold, color: colors.primary },
+  totalSeatsEmpty: { color: colors.danger },
+  emptyNote: {
+    fontSize: fontSize.xs,
+    color: colors.danger,
+    marginBottom: spacing.sm,
+  },
   totalFee: { fontSize: fontSize.md, fontWeight: fontWeight.bold, color: colors.success },
   payNote: {
     fontSize: fontSize.xs,

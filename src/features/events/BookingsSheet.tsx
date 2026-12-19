@@ -539,13 +539,11 @@ export function BookingsSheet({
           submitting={busyId === editingBooking.id}
           onClose={() => setEditingBooking(null)}
           editing={{
-            party: (editingBooking.participants ?? []).map((p) => ({
-              name: p.name,
-              gender: p.gender,
-              ageGroup: p.ageGroup,
-            })),
+            // Which place is the booker's own is a question about the stored
+            // party, so it is answered beside the data rather than guessed in
+            // the form - see splitParty.
+            ...bookings.splitParty(editingBooking),
             reference: editingBooking.reference ?? '',
-            bookerName: editingBooking.userName,
           }}
           onConfirm={async (party, reference) => {
             const row = editingBooking;
