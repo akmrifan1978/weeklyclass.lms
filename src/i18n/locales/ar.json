@@ -1432,6 +1432,8 @@
     "exportExcel": "تصدير إلى Excel",
     "summary": "الملخص",
     "summaryPdf": "PDF",
+    "manifest": "Bus manifest",
+    "manifestPdf": "Manifest PDF",
     "exported": "صُدِّر {{count}} حجزًا.",
     "noAttendees": "لم يحجز أحد بعد.",
     "none": "لا فعاليات بعد",

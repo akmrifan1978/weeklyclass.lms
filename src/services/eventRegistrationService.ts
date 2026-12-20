@@ -31,6 +31,7 @@ function forgetBookings(): void {
 }
 import { getSettings } from './settingsService';
 import { ageRangeShort, formatDate } from '@/utils/date';
+import { toHijri } from '@/utils/hijri';
 import * as audit from './auditService';
 import { formatPhone } from '@/utils/phone';
 import {
@@ -1757,10 +1758,12 @@ export function toSummarySheet(
    * that hands somebody helping at the door every family's balance. The
    * bookings screen passes the organiser's own admin flag.
    */
-  showMoney = false
+  showMoney = false,
+  idNumbers?: IdNumberIndex
 ): string {
-  const model = summaryModel(rows, event);
+  const model = summaryModel(rows, event, idNumbers);
   const { lines, bandTotals, currency } = model;
+  const travel = model.travel;
 
   // The app's navy and orange, written out rather than imported: the theme
   // module pulls in react-native, which has no business in a service, and a
@@ -1771,7 +1774,7 @@ export function toSummarySheet(
   const MUTED = '#F0F3F8';
   const LINE = '#DFE5EF';
 
-  const columns = showMoney ? 12 : 9;
+  const columns = 9 + (travel ? 2 : 0) + (showMoney ? 3 : 0);
 
   const th = (label: string, hint: string): string =>
     `<th style="background:${NAVY};color:#FFFFFF;border:1px solid ${NAVY};` +
@@ -1813,6 +1816,13 @@ export function toSummarySheet(
         cell(line.contact, "mso-number-format:'\\@';") +
         AGE_GROUPS.map((band) => count(line.bands[band])).join('') +
         cell(line.seats, `text-align:center;font-weight:bold;color:${ORANGE};`) +
+        // Both stored as text. A Nusuk reference and a ten-digit Iqama are
+        // identifiers, and Excel reading either as a sum drops a leading zero
+        // and then writes the rest in scientific notation.
+        (travel
+          ? cell(line.nusuk, "mso-number-format:'\\@';") +
+            cell(line.iqama, "mso-number-format:'\\@';")
+          : '') +
         (showMoney
           ? figure(line.due, '') +
             figure(line.paid, line.paid === 0 ? `color:${LINE};` : '') +
@@ -1854,6 +1864,7 @@ export function toSummarySheet(
     '<col style="width:120px">' +
     '<col style="width:70px"><col style="width:70px"><col style="width:80px">' +
     '<col style="width:70px"><col style="width:70px">' +
+    (travel ? '<col style="width:150px"><col style="width:120px">' : '') +
     (showMoney
       ? '<col style="width:80px"><col style="width:80px"><col style="width:85px">'
       : '') +
@@ -1876,6 +1887,12 @@ export function toSummarySheet(
     th('Contact', 'mobile') +
     AGE_GROUPS.map((band) => th(bandLabel(band), ageRangeShort(band))).join('') +
     th('Total', 'seats') +
+    // After the age bands and their total rather than between them, so the
+    // four numbers still add up to the figure sitting beside them.
+    (travel
+      ? th('Nusuk Confirmation Number', 'per booking') +
+        th('Iqama Number', 'main participant')
+      : '') +
     (showMoney
       ? th('Due', currency) + th('Paid', currency) + th('Balance', currency)
       : '') +
@@ -1888,6 +1905,7 @@ export function toSummarySheet(
     foot('') +
     AGE_GROUPS.map((band) => foot(bandTotals[band])).join('') +
     foot(model.seats, `background:${ORANGE};border-color:${ORANGE};`) +
+    (travel ? foot('') + foot('') : '') +
     (showMoney
       ? foot(model.due, "text-align:right;mso-number-format:'0.00';") +
         foot(model.paid, "text-align:right;mso-number-format:'0.00';") +
@@ -1927,10 +1945,12 @@ export function toSummarySheet(
 export function toPrintableReport(
   rows: EventRegistration[],
   event?: CalendarEvent | null,
-  showMoney = false
+  showMoney = false,
+  idNumbers?: IdNumberIndex
 ): string {
-  const model = summaryModel(rows, event);
+  const model = summaryModel(rows, event, idNumbers);
   const { lines, bandTotals, currency } = model;
+  const travel = model.travel;
 
   const th = (label: string, hint: string, cls = ''): string =>
     `<th class="${cls}">${esc(label)}<span>${esc(hint)}</span></th>`;
@@ -1948,6 +1968,10 @@ export function toPrintableReport(
             `<td class="n${line.bands[band] === 0 ? ' z' : ''}">${line.bands[band]}</td>`
         ).join('') +
         `<td class="seats">${line.seats}</td>` +
+        (travel
+          ? `<td class="code">${esc(line.nusuk)}</td>` +
+            `<td class="code">${esc(line.iqama)}</td>`
+          : '') +
         (showMoney
           ? `<td class="m">${line.due}</td>` +
             `<td class="m${line.paid === 0 ? ' z' : ''}">${line.paid}</td>` +
@@ -1999,6 +2023,10 @@ export function toPrintableReport(
     th('Contact', 'mobile') +
     AGE_GROUPS.map((band) => th(bandLabel(band), ageRangeShort(band))).join('') +
     th('Total', 'seats') +
+    (travel
+      ? th('Nusuk Confirmation Number', 'per booking') +
+        th('Iqama Number', 'main participant')
+      : '') +
     (showMoney
       ? th('Due', currency) + th('Paid', currency) + th('Balance', currency)
       : '') +
@@ -2009,6 +2037,7 @@ export function toPrintableReport(
     `<td class="name">${lines.length} bookings</td><td></td>` +
     AGE_GROUPS.map((band) => `<td>${bandTotals[band]}</td>`).join('') +
     `<td class="grand">${model.seats}</td>` +
+    (travel ? '<td></td><td></td>' : '') +
     (showMoney
       ? `<td class="m">${model.due}</td><td class="m">${model.paid}</td>` +
         `<td class="m grand">${model.balance}</td>`
@@ -2022,6 +2051,368 @@ export function toPrintableReport(
         `${esc(model.overpaid.join(', '))} \u00b7 ` +
         'more received than the booking now asks for</p>'
       : '') +
+    '</body></html>'
+  );
+}
+
+/**
+ * Every booking's ID numbers, keyed by booking id.
+ *
+ * Passed IN rather than fetched, so the renderers stay pure functions that
+ * can be tested without a database - and so the reads happen once, in the
+ * screen that pressed the button, instead of once per row inside a loop.
+ */
+export type IdNumberIndex = Record<string, { name: string; idNumber: string }[]>;
+
+/** One person's ID number, found by name. Empty when there is none. */
+function idFor(index: IdNumberIndex | undefined, bookingId: string, name: string): string {
+  const key = (value: string): string => value.trim().replace(/\s+/g, ' ').toLowerCase();
+  const entries = index?.[bookingId] ?? [];
+  return entries.find((entry) => key(entry.name) === key(name))?.idNumber ?? '';
+}
+
+/* ===========================================================================
+ * THE COACH MANIFEST
+ *
+ * One sheet per bus, in the layout the centre already hands to a carrier: a
+ * header block naming the vehicle, the driver and the day, then one line per
+ * PERSON with the papers Saudi transport asks for.
+ *
+ * Not a variant of the summary report. That one is per BOOKING and answers
+ * "who is coming and what do they owe"; this is per PERSON and answers "who is
+ * on this vehicle and may they travel". Different readers, different documents.
+ *
+ * THE BLANK COLUMNS ARE DELIBERATE. The plate, the driver and the carrier are
+ * filled in by hand on the day, exactly as they are on the centre's own
+ * template - they are not known when the manifest is printed. The Arabic name
+ * and the nationality are blank for a plainer reason: the app does not collect
+ * them. A column left for a pen beats a column that is not there.
+ * ======================================================================== */
+
+/** One person's line on a manifest. */
+interface ManifestPerson {
+  serial: number;
+  mobile: string;
+  name: string;
+  iqama: string;
+  gender: string;
+  nusuk: string;
+}
+
+interface ManifestCoach {
+  bus: string;
+  people: ManifestPerson[];
+}
+
+function manifestModel(
+  rows: EventRegistration[],
+  event?: CalendarEvent | null,
+  idNumbers?: IdNumberIndex
+): {
+  coaches: ManifestCoach[];
+  title: string;
+  venue: string;
+  day: string;
+  hijri: string;
+  gregorian: string;
+  total: number;
+} {
+  // Only parties that are actually travelling. A cancelled booking on a coach
+  // manifest is a name the driver calls out to nobody.
+  const travelling = rows.filter(
+    (row) => row.status === 'confirmed' || row.status === 'awaitingPayment'
+  );
+  const ordered = [...travelling].sort(
+    (a, b) =>
+      (a.serial ?? Number.MAX_SAFE_INTEGER) - (b.serial ?? Number.MAX_SAFE_INTEGER)
+  );
+
+  // The event's own coaches first, in the order the organiser named them, then
+  // anybody with no coach. The unseated are LAST and not dropped: a party the
+  // allocation could not place is the one thing an organiser must not miss.
+  const named = busesOf(event?.registration);
+  const groups: ManifestCoach[] = [...named, ''].map((bus) => ({ bus, people: [] }));
+
+  let total = 0;
+  for (const row of ordered) {
+    const coach = groups.find((group) => group.bus === (row.bus ?? '')) ?? groups[groups.length - 1];
+    const people = row.participants?.length
+      ? row.participants
+      : [{ name: row.userName, gender: 'male' as const, ageGroup: 'adult' as const, price: 0 }];
+
+    for (const person of people) {
+      total += 1;
+      coach.people.push({
+        // Numbered within the coach, not across the trip. The sheets print
+        // one vehicle to a page, and a driver counting heads against a list
+        // that reads 1, 2, ... 57, 61, 63 - because 58 to 60 are on another
+        // bus - cannot tell a gap from a missing passenger. Per coach it
+        // runs 1 to n and the last number IS the headcount.
+        serial: coach.people.length + 1,
+        // On EVERY line, unlike the booking exports, where a number repeated
+        // down a family is noise. This sheet is handed to somebody outside the
+        // centre who may have to telephone about one person on it, and a blank
+        // beside a child's name sends them hunting up the page.
+        mobile: row.userMobile ?? '',
+        name: person.name,
+        iqama: idFor(idNumbers, row.id, person.name),
+        gender: person.gender === 'female' ? 'Female' : 'Male',
+        nusuk: row.reference ?? '',
+      });
+    }
+  }
+
+  const when = event?.date ? new Date(`${event.date}T12:00:00`) : null;
+  const valid = when && !Number.isNaN(when.getTime()) ? when : null;
+  const two = (value: number): string => String(value).padStart(2, '0');
+
+  let hijri = '';
+  if (valid) {
+    // The centre's own template writes the Hijri date day-first, so it is built
+    // from the parts rather than formatted: Intl in an English locale would
+    // hand back 09/03/1447 for the third of Ramadan.
+    const h = toHijri(valid);
+    hijri = `${two(h.day)}/${two(h.month)}/${h.year}\u0647\u0640`;
+  }
+
+  let day = '';
+  if (valid) {
+    // Arabic weekday from the runtime, not from a list written here: the four
+    // locales this app ships are translated by people, and a weekday invented
+    // in a service would be the one Arabic word nobody had approved.
+    try {
+      day = new Intl.DateTimeFormat('ar', { weekday: 'long' }).format(valid);
+    } catch {
+      day = valid.toLocaleDateString('en', { weekday: 'long' });
+    }
+  }
+
+  return {
+    // Coaches with nobody on them are dropped: a printed sheet headed "Bus C"
+    // with no names is one more piece of paper to work out the meaning of.
+    coaches: groups.filter((group) => group.people.length > 0),
+    title: event?.title ?? 'Event',
+    venue: event?.venue ?? event?.location ?? '',
+    day,
+    hijri,
+    gregorian: valid
+      ? `${two(valid.getDate())}/${two(valid.getMonth() + 1)}/${valid.getFullYear()}\u0645`
+      : '',
+    total,
+  };
+}
+
+/**
+ * The manifest's column headings, copied from the centre's own template rather
+ * than written here - including its bilingual pairs and its spacing. A document
+ * a carrier already recognises should not arrive looking like a different one,
+ * and the Arabic in it is theirs, not an invention of this file.
+ */
+const MANIFEST_COLUMNS: { label: string; width: number }[] = [
+  { label: 'Serial', width: 55 },
+  { label: 'Mobail \u0627\u0644\u062c\u0648\u0627\u0644', width: 110 },
+  { label: '\u0639\u0631\u0628\u064a-\u0627\u0633\u0645', width: 170 },
+  { label: '\u0627\u0644\u0627\u0633\u0645 -Name', width: 200 },
+  { label: 'Iqama No. \u0631\u0642\u0645 \u0627\u0644\u0627\u0642\u0627\u0645\u0629', width: 120 },
+  { label: 'Gender', width: 70 },
+  { label: 'Nationality \u0627\u0644\u062c\u0646\u0633\u064a\u0629', width: 110 },
+  { label: 'Nusuk Permit Number', width: 140 },
+];
+
+/** The header block's labels, also the centre's own. */
+const PLATE = '\u0627\u0644\u0644\u0648\u062d\u0647';
+const DRIVER = '\u0627\u0644\u0633\u0627\u0626\u0642:';
+const CARRIER = '\u0627\u0644\u0646\u0627\u0642\u0644:';
+const DAY = '\u0627\u0644\u064a\u0648\u0645 (Day):';
+const DATE = '\u0627\u0644\u062a\u0627\u0631\u064a\u062e (Date):';
+const MATCHING = '\u0627\u0644\u0645\u0648\u0627\u0641\u0642:';
+
+/**
+ * The coach manifests as a spreadsheet, one block per bus.
+ *
+ * One sheet rather than one per coach: Excel-from-HTML can be made to produce
+ * several tabs, but only by a workbook block fragile enough that a reader
+ * opening it in Google Sheets or LibreOffice gets one tab anyway. Blocks down
+ * a single sheet work everywhere, and the page breaks in the printed version
+ * put each coach on its own paper, which is where the separation matters.
+ */
+export function toBusManifest(
+  rows: EventRegistration[],
+  event?: CalendarEvent | null,
+  idNumbers?: IdNumberIndex
+): string {
+  const model = manifestModel(rows, event, idNumbers);
+  const NAVY = '#1F5C8B';
+  const LINE = '#B8C9D9';
+  const columns = MANIFEST_COLUMNS.length;
+
+  const banner = (text: string, extra: string): string =>
+    `<tr><td colspan="${columns}" style="${extra}">${esc(text)}</td></tr>`;
+
+  /** One cell of the fill-in-by-hand header block. */
+  const slot = (label: string, value: string, span: number): string =>
+    `<td colspan="${span}" style="border:1px solid ${LINE};padding:5px 8px;` +
+    `font-weight:bold;text-align:center;">${esc(label)}</td>` +
+    `<td colspan="${span}" style="border:1px solid ${LINE};padding:5px 8px;` +
+    `text-align:center;">${esc(value)}</td>`;
+
+  const header = (bus: string, count: number): string =>
+    banner(
+      bus || 'No bus',
+      `font-size:15pt;font-weight:bold;color:${NAVY};padding:12px 8px 2px;`
+    ) +
+    banner(
+      [model.title, model.venue, `${count} travelling`].filter(Boolean).join(' \u00b7 '),
+      'font-size:10pt;color:#6B7A8C;padding:0 8px 8px;'
+    ) +
+    // Left to be written in on the day, exactly as they are on the centre's
+    // own sheet: none of the three is known when this is printed.
+    `<tr>${slot(PLATE, '', 2)}${slot(DAY, model.day, 2)}</tr>` +
+    `<tr>${slot(DRIVER, '', 2)}${slot(DATE, model.hijri, 2)}</tr>` +
+    `<tr>${slot(CARRIER, '', 2)}${slot(MATCHING, model.gregorian, 2)}</tr>` +
+    `<tr><td colspan="${columns}" style="height:8px;"></td></tr>` +
+    '<tr>' +
+    MANIFEST_COLUMNS.map(
+      (column) =>
+        `<th style="background:${NAVY};color:#FFFFFF;border:1px solid ${NAVY};` +
+        `padding:6px 8px;font-size:10pt;text-align:center;">${esc(column.label)}</th>`
+    ).join('') +
+    '</tr>';
+
+  const body = (coach: ManifestCoach): string =>
+    coach.people
+      .map((person, index) => {
+        const fill = index % 2 ? '#F2F6FA' : '#FFFFFF';
+        const cell = (value: unknown, extra = ''): string =>
+          `<td style="background:${fill};border:1px solid ${LINE};padding:4px 8px;` +
+          `${extra}">${esc(value)}</td>`;
+        // Mobile, Iqama and the Nusuk reference are all identifiers. Excel
+        // reading any of them as a number drops a leading zero and then writes
+        // what is left in scientific notation, which is how a manifest arrives
+        // at a checkpoint with nobody's real number on it.
+        const text = "mso-number-format:'\\@';";
+        return (
+          '<tr>' +
+          cell(person.serial, `text-align:center;font-weight:bold;color:${NAVY};`) +
+          cell(person.mobile, `${text}text-align:center;`) +
+          cell('') +
+          cell(person.name) +
+          cell(person.iqama, `${text}text-align:center;`) +
+          cell(person.gender, 'text-align:center;') +
+          cell('') +
+          cell(person.nusuk, `${text}text-align:center;`) +
+          '</tr>'
+        );
+      })
+      .join('');
+
+  return (
+    '\ufeff<html xmlns:x="urn:schemas-microsoft-com:office:excel"><head>' +
+    '<meta charset="utf-8">' +
+    '<!--[if gte mso 9]><xml><x:ExcelWorkbook><x:ExcelWorksheets><x:ExcelWorksheet>' +
+    '<x:Name>Manifest</x:Name></x:ExcelWorksheet></x:ExcelWorksheets>' +
+    '</x:ExcelWorkbook></xml><![endif]-->' +
+    '</head><body><table cellspacing="0" cellpadding="0" ' +
+    'style="border-collapse:collapse;font-family:Calibri,Arial,sans-serif;font-size:10pt;">' +
+    MANIFEST_COLUMNS.map((column) => `<col style="width:${column.width}px">`).join('') +
+    model.coaches
+      .map(
+        (coach) =>
+          header(coach.bus, coach.people.length) +
+          body(coach) +
+          `<tr><td colspan="${columns}" style="height:18px;"></td></tr>`
+      )
+      .join('') +
+    (model.coaches.length === 0
+      ? banner('Nobody is travelling yet.', 'padding:10px 8px;color:#6B7A8C;')
+      : '') +
+    '</table></body></html>'
+  );
+}
+
+/**
+ * The same manifests on paper, ONE COACH TO A PAGE.
+ *
+ * That is the whole reason this exists separately from the spreadsheet: the
+ * sheet is handed to a driver, who should be holding his own vehicle's list and
+ * not three vehicles' lists with his somewhere in the middle. Portrait, because
+ * eight columns fit a portrait page and a manifest is read standing up.
+ */
+export function toPrintableManifest(
+  rows: EventRegistration[],
+  event?: CalendarEvent | null,
+  idNumbers?: IdNumberIndex
+): string {
+  const model = manifestModel(rows, event, idNumbers);
+
+  const sheet = (coach: ManifestCoach, last: boolean): string =>
+    `<section class="coach${last ? ' last' : ''}">` +
+    `<h1>${esc(coach.bus || 'No bus')}</h1>` +
+    `<p class="sub">${esc(
+      [model.title, model.venue, `${coach.people.length} travelling`]
+        .filter(Boolean)
+        .join(' \u00b7 ')
+    )}</p>` +
+    '<table class="head"><tbody>' +
+    `<tr><th>${esc(PLATE)}</th><td class="fill"></td>` +
+    `<th>${esc(DAY)}</th><td>${esc(model.day)}</td></tr>` +
+    `<tr><th>${esc(DRIVER)}</th><td class="fill"></td>` +
+    `<th>${esc(DATE)}</th><td>${esc(model.hijri)}</td></tr>` +
+    `<tr><th>${esc(CARRIER)}</th><td class="fill"></td>` +
+    `<th>${esc(MATCHING)}</th><td>${esc(model.gregorian)}</td></tr>` +
+    '</tbody></table>' +
+    '<table class="people"><thead><tr>' +
+    MANIFEST_COLUMNS.map((column) => `<th>${esc(column.label)}</th>`).join('') +
+    '</tr></thead><tbody>' +
+    coach.people
+      .map(
+        (person) =>
+          '<tr>' +
+          `<td class="no">${person.serial}</td>` +
+          `<td class="tel">${esc(person.mobile)}</td>` +
+          '<td></td>' +
+          `<td>${esc(person.name)}</td>` +
+          `<td class="tel">${esc(person.iqama)}</td>` +
+          `<td class="c">${esc(person.gender)}</td>` +
+          '<td></td>' +
+          `<td class="tel">${esc(person.nusuk)}</td>` +
+          '</tr>'
+      )
+      .join('') +
+    '</tbody></table></section>';
+
+  return (
+    '<!DOCTYPE html><html><head><meta charset="utf-8">' +
+    `<title>${esc(model.title)}</title><style>` +
+    '@page{size:A4 portrait;margin:10mm}' +
+    'body{font-family:Calibri,Segoe UI,Arial,sans-serif;font-size:9pt;color:#1A1A1A;margin:0}' +
+    // One coach to a page. The last one does not force a blank sheet after it.
+    'section.coach{break-after:page;page-break-after:always}' +
+    'section.coach.last{break-after:auto;page-break-after:auto}' +
+    'h1{font-size:16pt;color:#1F5C8B;margin:0 0 2px;font-weight:700}' +
+    'p.sub{font-size:9pt;color:#6B7A8C;margin:0 0 8px}' +
+    'table{border-collapse:collapse;width:100%}' +
+    'table.head{margin-bottom:10px}' +
+    'table.head th,table.head td{border:1px solid #B8C9D9;padding:4px 8px;font-size:9pt}' +
+    'table.head th{background:#F2F6FA;text-align:center;width:16%}' +
+    'table.head td{text-align:center;width:34%}' +
+    // Left empty on purpose, and tall enough to write in.
+    'table.head td.fill{height:18px}' +
+    'thead{display:table-header-group}' +
+    'tr{break-inside:avoid;page-break-inside:avoid}' +
+    'table.people th{background:#1F5C8B;color:#FFF;border:1px solid #1F5C8B;' +
+    'padding:5px 4px;font-size:8pt;text-align:center;font-weight:700}' +
+    'table.people td{border:1px solid #B8C9D9;padding:4px 6px;height:16px}' +
+    'table.people tbody tr:nth-child(even) td{background:#F2F6FA}' +
+    'td.no{text-align:center;font-weight:700;color:#1F5C8B}' +
+    'td.c{text-align:center}' +
+    'td.tel{text-align:center;white-space:nowrap;font-variant-numeric:tabular-nums}' +
+    '</style></head><body>' +
+    (model.coaches.length === 0
+      ? '<p class="sub">Nobody is travelling yet.</p>'
+      : model.coaches
+          .map((coach, index) => sheet(coach, index === model.coaches.length - 1))
+          .join('')) +
     '</body></html>'
   );
 }
@@ -2048,6 +2439,10 @@ interface SummaryLine {
    * zero, so an overpaid booking reads exactly like a settled one.
    */
   credit: number;
+  /** The booking's own reference - a Nusuk number on an Umrah package. */
+  nusuk: string;
+  /** The MAIN participant's ID number. The rest are on the manifest. */
+  iqama: string;
 }
 
 /**
@@ -2059,7 +2454,8 @@ interface SummaryLine {
  */
 function summaryModel(
   rows: EventRegistration[],
-  event?: CalendarEvent | null
+  event?: CalendarEvent | null,
+  idNumbers?: IdNumberIndex
 ): {
   lines: SummaryLine[];
   bandTotals: Record<AgeGroup, number>;
@@ -2074,6 +2470,8 @@ function summaryModel(
   title: string;
   subtitle: string;
   standing: string;
+  /** Whether this event asks for travel papers at all. */
+  travel: boolean;
 } {
   // Numbered bookings in order, then any still without a number. A booking
   // made before numbering existed holds seats like any other, so leaving it
@@ -2116,6 +2514,11 @@ function summaryModel(
       paid: receivedOn(row),
       balance: outstandingOn(row),
       credit: Math.max(0, receivedOn(row) - (Number(row.amount) || 0)),
+      nusuk: row.reference ?? '',
+      // The main participant's, matched by name rather than taken from the
+      // head of the list: the numbers live in their own document and the two
+      // lists are only as aligned as the last edit left them.
+      iqama: idFor(idNumbers, row.id, row.participants?.[0]?.name ?? row.userName),
     };
   });
 
@@ -2154,6 +2557,9 @@ function summaryModel(
       `${seats} participants`,
       ...(capacity ? [`${capacity} seats capacity`] : []),
     ].join(' \u00b7 '),
+    travel: Boolean(
+      event?.registration?.referenceLabel || event?.registration?.participantIdLabel
+    ),
   };
 }
 
