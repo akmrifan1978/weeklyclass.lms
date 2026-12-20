@@ -327,6 +327,7 @@ export async function book(
     gender: EventParticipant['gender'];
     ageGroup: AgeGroup;
     idNumber?: string;
+    permitNumber?: string;
   }[],
   user: AppUser,
   reference?: string | null,
@@ -451,11 +452,7 @@ export async function book(
 
     // Split off the ID numbers before the participants are written: these
     // must not land on the booking document, which half the staff can read.
-    const idEntries = settings.participantIdLabel
-      ? named
-          .map((p) => ({ name: p.name.trim(), idNumber: String(p.idNumber ?? '').trim() }))
-          .filter((entry) => entry.idNumber.length > 0)
-      : [];
+    const idEntries = travelPapers(settings, named);
 
     const priced = participants.reduce((sum, p) => sum + p.price, 0);
     const amount = redeemed ? 0 : priced;
@@ -1277,9 +1274,40 @@ export function splitParty(registration: EventRegistration): {
   };
 }
 
+/**
+ * The papers a party gave, ready for their own document.
+ *
+ * Written once and used by both booking and editing, because the two must
+ * agree about what is kept: a correction that quietly dropped the permit
+ * numbers would be discovered at an airport.
+ *
+ * A person with neither number is left out entirely rather than stored as a
+ * pair of empty strings - the document is a record of what was given, and
+ * blank rows in it only make the organiser wonder what went wrong.
+ */
+function travelPapers(
+  settings: EventRegistrationSettings,
+  party: { name: string; idNumber?: string; permitNumber?: string }[]
+): { name: string; idNumber: string; permitNumber: string }[] {
+  if (!settings.participantIdLabel && !settings.participantPermitLabel) return [];
+  return party
+    .map((person) => ({
+      name: person.name.trim(),
+      idNumber: String(person.idNumber ?? '').trim(),
+      permitNumber: String(person.permitNumber ?? '').trim(),
+    }))
+    .filter((entry) => entry.idNumber.length > 0 || entry.permitNumber.length > 0);
+}
+
 export async function updateBooking(
   registration: EventRegistration,
-  party: { name: string; gender: Gender; ageGroup: AgeGroup; idNumber?: string }[],
+  party: {
+    name: string;
+    gender: Gender;
+    ageGroup: AgeGroup;
+    idNumber?: string;
+    permitNumber?: string;
+  }[],
   reference: string,
   actor: AppUser
 ): Promise<void> {
@@ -1363,11 +1391,7 @@ export async function updateBooking(
      * number typed in by mistake is taken back out.
      */
     const idRef = doc(db, COLLECTIONS.bookingIdNumbers, registration.id);
-    const idEntries = settings.participantIdLabel
-      ? named
-          .map((p) => ({ name: p.name.trim(), idNumber: String(p.idNumber ?? '').trim() }))
-          .filter((entry) => entry.idNumber.length > 0)
-      : [];
+    const idEntries = travelPapers(settings, named);
     if (idEntries.length > 0) {
       tx.set(idRef, {
         registrationId: registration.id,
@@ -2062,13 +2086,27 @@ export function toPrintableReport(
  * can be tested without a database - and so the reads happen once, in the
  * screen that pressed the button, instead of once per row inside a loop.
  */
-export type IdNumberIndex = Record<string, { name: string; idNumber: string }[]>;
+export type IdNumberIndex = Record<
+  string,
+  { name: string; idNumber: string; permitNumber?: string }[]
+>;
 
-/** One person's ID number, found by name. Empty when there is none. */
-function idFor(index: IdNumberIndex | undefined, bookingId: string, name: string): string {
+/**
+ * One person's numbers, found by name rather than by position.
+ *
+ * By name because the numbers live in their own document: the two lists are
+ * only ever as aligned as the last edit left them, and a party that had
+ * somebody removed would otherwise hand every number after that point to the
+ * wrong person - on a travel manifest, the worst possible place for it.
+ */
+function papersFor(
+  index: IdNumberIndex | undefined,
+  bookingId: string,
+  name: string
+): { idNumber: string; permitNumber: string } {
   const key = (value: string): string => value.trim().replace(/\s+/g, ' ').toLowerCase();
-  const entries = index?.[bookingId] ?? [];
-  return entries.find((entry) => key(entry.name) === key(name))?.idNumber ?? '';
+  const found = (index?.[bookingId] ?? []).find((entry) => key(entry.name) === key(name));
+  return { idNumber: found?.idNumber ?? '', permitNumber: found?.permitNumber ?? '' };
 }
 
 /* ===========================================================================
@@ -2155,9 +2193,15 @@ function manifestModel(
         // beside a child's name sends them hunting up the page.
         mobile: row.userMobile ?? '',
         name: person.name,
-        iqama: idFor(idNumbers, row.id, person.name),
+        iqama: papersFor(idNumbers, row.id, person.name).idNumber,
         gender: person.gender === 'female' ? 'Female' : 'Male',
-        nusuk: row.reference ?? '',
+        // THIS PERSON'S permit, not the family's. A party of five holds five
+        // of them, and a column repeating one number down five rows is a
+        // manifest that fails at the first checkpoint it is read at. The
+        // booking's reference stands in only where no per-person permit was
+        // ever collected.
+        nusuk:
+          papersFor(idNumbers, row.id, person.name).permitNumber || (row.reference ?? ''),
       });
     }
   }
@@ -2494,6 +2538,8 @@ function summaryModel(
     if (!row.participants?.length) bands.adult = row.seats;
     else for (const person of row.participants) bands[person.ageGroup] += 1;
 
+    const main = papersFor(idNumbers, row.id, row.participants?.[0]?.name ?? row.userName);
+
     return {
       no: row.serial ? `#${row.serial}` : '-',
       code: ticketCode(row.id),
@@ -2514,11 +2560,13 @@ function summaryModel(
       paid: receivedOn(row),
       balance: outstandingOn(row),
       credit: Math.max(0, receivedOn(row) - (Number(row.amount) || 0)),
-      nusuk: row.reference ?? '',
-      // The main participant's, matched by name rather than taken from the
-      // head of the list: the numbers live in their own document and the two
-      // lists are only as aligned as the last edit left them.
-      iqama: idFor(idNumbers, row.id, row.participants?.[0]?.name ?? row.userName),
+      // The MAIN participant's own, on a report that has one line per booking.
+      // Every other traveller's is on the manifest, which has one line per
+      // person - which is where a permit belongs, since each person holds one.
+      // The booking's reference stands in for anything taken before permits
+      // were asked for per person.
+      nusuk: main.permitNumber || (row.reference ?? ''),
+      iqama: main.idNumber,
     };
   });
 
@@ -2558,7 +2606,9 @@ function summaryModel(
       ...(capacity ? [`${capacity} seats capacity`] : []),
     ].join(' \u00b7 '),
     travel: Boolean(
-      event?.registration?.referenceLabel || event?.registration?.participantIdLabel
+      event?.registration?.referenceLabel ||
+        event?.registration?.participantIdLabel ||
+        event?.registration?.participantPermitLabel
     ),
   };
 }
