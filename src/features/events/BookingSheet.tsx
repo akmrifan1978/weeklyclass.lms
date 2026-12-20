@@ -43,6 +43,13 @@ export interface PartyMember {
    * read than should hold a list of government ID numbers.
    */
   idNumber?: string;
+  /**
+   * A permit number for this person, where the event asks for one.
+   *
+   * Per person and not per booking: a family of five going for Umrah holds
+   * five Nusuk permits, and one box for the family records one of them.
+   */
+  permitNumber?: string;
 }
 
 export function BookingSheet({
@@ -88,6 +95,7 @@ export function BookingSheet({
       ageGroup: AgeGroup;
       attending: boolean;
       idNumber?: string;
+      permitNumber?: string;
     };
     family: PartyMember[];
     reference: string;
@@ -117,6 +125,7 @@ export function BookingSheet({
    */
   const [selfAttending, setSelfAttending] = useState(editing?.booker.attending ?? true);
   const [selfId, setSelfId] = useState(editing?.booker.idNumber ?? '');
+  const [selfPermit, setSelfPermit] = useState(editing?.booker.permitNumber ?? '');
 
   /**
    * The promo code, checked while it is being typed rather than on submit.
@@ -169,6 +178,9 @@ export function BookingSheet({
    * coach to Bahrain can ask for a passport, with no code between them.
    */
   const idLabel = settings?.participantIdLabel?.trim() ?? '';
+  /** A second number asked of each person - a Nusuk permit on a package. */
+  const permitLabel = settings?.participantPermitLabel?.trim() ?? '';
+  const asksPapers = Boolean(idLabel || permitLabel);
 
   /*
     The band name is the label and the ages it covers are the description, so
@@ -221,7 +233,15 @@ export function BookingSheet({
   // door - which is the name the report and the door list then show.
   const party: PartyMember[] = [
     ...(selfAttending
-      ? [{ name: selfName, gender: selfGender, ageGroup: selfAge, idNumber: selfId }]
+      ? [
+          {
+            name: selfName,
+            gender: selfGender,
+            ageGroup: selfAge,
+            idNumber: selfId,
+            permitNumber: selfPermit,
+          },
+        ]
       : []),
     ...family,
   ];
@@ -281,6 +301,13 @@ export function BookingSheet({
       ) : null}
 
       <Text style={styles.label}>{t('event.mainParticipant')}</Text>
+      {/* Each person is ONE enclosed card rather than a run of full-width
+          boxes down the page. With two numbers asked of everybody, a party
+          of five was fifteen stacked fields with nothing on screen saying
+          which belonged to whom - the organiser had to count boxes. The
+          card does that work: a person's name and their papers share a
+          border, so the answer is where the question is. */}
+      <View style={styles.person}>
       <View style={styles.selfRow}>
         {/* Struck through rather than hidden when the place is given up. The
             name is still whose booking this is - the person to telephone, and
@@ -344,16 +371,31 @@ export function BookingSheet({
           participant": a trip manifest with every name but the person who
           organised it is a manifest that fails at the airport. Not asked when
           they are not travelling. */}
-      {idLabel && selfAttending ? (
-        <TextField
-          label={idLabel}
-          value={selfId}
-          onChangeText={setSelfId}
-          icon="id-card-outline"
-          autoCapitalize="characters"
-          containerStyle={{ marginTop: spacing.sm }}
-        />
+      {asksPapers && selfAttending ? (
+        <View style={styles.papers}>
+          {idLabel ? (
+            <TextField
+              label={idLabel}
+              value={selfId}
+              onChangeText={setSelfId}
+              icon="id-card-outline"
+              autoCapitalize="characters"
+              containerStyle={styles.paper}
+            />
+          ) : null}
+          {permitLabel ? (
+            <TextField
+              label={permitLabel}
+              value={selfPermit}
+              onChangeText={setSelfPermit}
+              icon="document-text-outline"
+              autoCapitalize="characters"
+              containerStyle={styles.paper}
+            />
+          ) : null}
+        </View>
       ) : null}
+      </View>
 
       {/* Not said to somebody who is not taking a place: which band they would
           have been charged in is no longer a question about them. */}
@@ -420,8 +462,12 @@ export function BookingSheet({
       ) : null}
 
       {family.map((member, index) => (
-        <View key={index} style={styles.member}>
+        <View key={index} style={styles.person}>
         <View style={styles.memberRow}>
+          {/* Numbered because an unfilled card has no name to go by, and
+              somebody adding a sixth needs to see at a glance that five
+              are already there. */}
+          <Text style={styles.personNo}>{index + 1}</Text>
           <TextField
             value={member.name}
             onChangeText={(v) =>
@@ -464,19 +510,39 @@ export function BookingSheet({
         {/* On its own line rather than a fifth control squeezed into the row
             above: an Iqama number is ten digits and a field that shows four
             of them at a time is a field people mistype. */}
-        {idLabel ? (
-          <TextField
-            label={idLabel}
-            value={member.idNumber ?? ''}
-            onChangeText={(v) =>
-              setFamily((rows) =>
-                rows.map((r, i) => (i === index ? { ...r, idNumber: v } : r))
-              )
-            }
-            icon="id-card-outline"
-            autoCapitalize="characters"
-            containerStyle={{ marginTop: spacing.sm, marginBottom: 0 }}
-          />
+        {asksPapers ? (
+          <View style={styles.papers}>
+            {idLabel ? (
+              <TextField
+                label={idLabel}
+                value={member.idNumber ?? ''}
+                onChangeText={(v) =>
+                  setFamily((rows) =>
+                    rows.map((r, i) => (i === index ? { ...r, idNumber: v } : r))
+                  )
+                }
+                icon="id-card-outline"
+                autoCapitalize="characters"
+                containerStyle={styles.paper}
+              />
+            ) : null}
+            {/* Each person's own, for the same reason their ID is their own:
+                a permit admits one named human being. */}
+            {permitLabel ? (
+              <TextField
+                label={permitLabel}
+                value={member.permitNumber ?? ''}
+                onChangeText={(v) =>
+                  setFamily((rows) =>
+                    rows.map((r, i) => (i === index ? { ...r, permitNumber: v } : r))
+                  )
+                }
+                icon="document-text-outline"
+                autoCapitalize="characters"
+                containerStyle={styles.paper}
+              />
+            ) : null}
+          </View>
         ) : null}
         </View>
       ))}
@@ -607,7 +673,6 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: spacing.md,
-    marginBottom: spacing.lg,
   },
   selfName: { flex: 2, fontSize: fontSize.sm, color: colors.text, fontWeight: fontWeight.medium },
   // Given up: still legible, plainly not counted. Grey alone would read as
@@ -629,9 +694,38 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: spacing.sm,
-    marginBottom: spacing.md,
   },
-  member: { marginBottom: spacing.md },
+  /** One person, fields and all. */
+  person: {
+    borderWidth: 1,
+    borderColor: colors.border,
+    borderRadius: radius.md,
+    padding: spacing.md,
+    marginBottom: spacing.md,
+    backgroundColor: colors.surface,
+  },
+  personNo: {
+    fontSize: fontSize.xs,
+    fontWeight: fontWeight.bold,
+    color: colors.textMuted,
+    minWidth: 14,
+  },
+  /**
+   * The two numbers side by side where there is room for them, stacked
+   * where there is not.
+   *
+   * Wrapping rather than measuring the window: the rule wanted is "fit if
+   * you fit", which is what flexWrap and a minimum width already say. A
+   * breakpoint read off the screen would be a second place to be wrong,
+   * and wrong first on the phones most of these are typed on.
+   */
+  papers: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: spacing.sm,
+    marginTop: spacing.sm,
+  },
+  paper: { flex: 1, minWidth: 190, marginBottom: 0 },
   priceTable: {
     backgroundColor: colors.surfaceMuted,
     borderRadius: radius.md,

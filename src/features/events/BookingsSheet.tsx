@@ -42,7 +42,7 @@ import {
  */
 function withIdNumbers(
   split: ReturnType<typeof bookings.splitParty>,
-  entries: { name: string; idNumber: string }[],
+  entries: { name: string; idNumber: string; permitNumber?: string }[],
   rest: { reference: string }
 ): {
   booker: {
@@ -51,17 +51,20 @@ function withIdNumbers(
     ageGroup: AgeGroup;
     attending: boolean;
     idNumber?: string;
+    permitNumber?: string;
   };
   family: PartyMember[];
   reference: string;
 } {
   const key = (value: string): string => value.trim().replace(/\s+/g, ' ').toLowerCase();
-  const found = (name: string): string =>
-    entries.find((entry) => key(entry.name) === key(name))?.idNumber ?? '';
+  const found = (name: string): { idNumber: string; permitNumber: string } => {
+    const entry = entries.find((candidate) => key(candidate.name) === key(name));
+    return { idNumber: entry?.idNumber ?? '', permitNumber: entry?.permitNumber ?? '' };
+  };
 
   return {
-    booker: { ...split.booker, idNumber: found(split.booker.name) },
-    family: split.family.map((person) => ({ ...person, idNumber: found(person.name) })),
+    booker: { ...split.booker, ...found(split.booker.name) },
+    family: split.family.map((person) => ({ ...person, ...found(person.name) })),
     ...rest,
   };
 }
@@ -101,17 +104,21 @@ export function BookingsSheet({
    * and what is right: a screenful of government ID numbers is not something
    * to have on display while somebody walks past.
    */
-  const [editingIds, setEditingIds] = useState<{ name: string; idNumber: string }[]>([]);
+  const [editingIds, setEditingIds] = useState<
+    { name: string; idNumber: string; permitNumber?: string }[]
+  >([]);
   const [movingBus, setMovingBus] = useState<EventRegistration | null>(null);
 
   const buses = bookings.busesOf(event?.registration);
-  const idLabel = event?.registration?.participantIdLabel?.trim() ?? '';
+  const asksPapers = Boolean(
+    event?.registration?.participantIdLabel || event?.registration?.participantPermitLabel
+  );
 
   /** Opens the edit form, with this booking's numbers already in it. */
   const openEdit = async (row: EventRegistration): Promise<void> => {
     // Only where the event asks for them. An event that asks for none must
     // not spend a read discovering that on every edit.
-    setEditingIds(idLabel ? ((await bookings.idNumbersFor(row.id))?.entries ?? []) : []);
+    setEditingIds(asksPapers ? ((await bookings.idNumbersFor(row.id))?.entries ?? []) : []);
     setEditingBooking(row);
   };
 
@@ -190,7 +197,7 @@ export function BookingsSheet({
    * a package: an undefined index renders the columns away.
    */
   const loadIdNumbers = async (): Promise<bookings.IdNumberIndex | undefined> => {
-    if (!idLabel) return undefined;
+    if (!asksPapers) return undefined;
     const found = await Promise.all(
       rows.map(async (row) => [row.id, (await bookings.idNumbersFor(row.id))?.entries ?? []] as const)
     );

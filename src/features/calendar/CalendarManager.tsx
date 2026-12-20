@@ -102,6 +102,8 @@ interface EventForm {
   referenceLabel: string;
   /** Label for an ID asked of every participant. Empty asks for none. */
   participantIdLabel: string;
+  /** Label for a second per-participant number - a Nusuk permit. */
+  participantPermitLabel: string;
   /** The coaches, comma separated, exactly as the organiser names them. */
   buses: string;
   busSeats: string;
@@ -137,6 +139,7 @@ const EMPTY: EventForm = {
   prices: { infant: '', child: '', teenage: '', adult: '' },
   referenceLabel: '',
   participantIdLabel: '',
+  participantPermitLabel: '',
   buses: '',
   busSeats: '',
   whatsappLink: '',
@@ -333,6 +336,7 @@ export function CalendarManager({ classScope }: { classScope?: string[] }) {
         prices: bandsToForm(event.registration?.pricesByAgeGroup),
         referenceLabel: event.registration?.referenceLabel ?? '',
         participantIdLabel: event.registration?.participantIdLabel ?? '',
+        participantPermitLabel: event.registration?.participantPermitLabel ?? '',
         buses: (event.registration?.buses ?? []).join(', '),
         busSeats: event.registration?.busSeats ? String(event.registration.busSeats) : '',
         whatsappLink: event.registration?.whatsappLink ?? '',
@@ -390,6 +394,7 @@ export function CalendarManager({ classScope }: { classScope?: string[] }) {
                       : undefined,
                   referenceLabel: form.referenceLabel.trim() || null,
                   participantIdLabel: form.participantIdLabel.trim() || null,
+                  participantPermitLabel: form.participantPermitLabel.trim() || null,
                   // Split on commas and emptied of blanks, so a trailing comma
                   // cannot create a coach with no name for somebody to be put
                   // on. No names at all means this event runs no coaches, and
@@ -753,6 +758,19 @@ export function CalendarManager({ classScope }: { classScope?: string[] }) {
                 icon="id-card-outline"
                 placeholder="Iqama Number"
                 hint={t('event.participantIdLabelHint')}
+              />
+
+              {/* A second number per person, not per booking. A Nusuk permit
+                  admits one named human being, so a family of five holds five
+                  of them - the per-booking reference above cannot record that
+                  and should not be used to try. */}
+              <TextField
+                label={t('event.participantPermitLabelField')}
+                value={form.participantPermitLabel}
+                onChangeText={(v) => set('participantPermitLabel', v)}
+                icon="document-text-outline"
+                placeholder="Nusuk Confirmation Number"
+                hint={t('event.participantPermitLabelHint')}
               />
 
               {/* Named by the organiser, in order of filling. A party is seated

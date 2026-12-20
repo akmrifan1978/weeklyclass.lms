@@ -1468,6 +1468,8 @@
     "referenceLabelHint": "எடுத்துக்காட்டாக \"நுசுக் குறிப்பு\". எதுவும் கேட்க வேண்டாம் என்றால் காலியாக விடுங்கள்.",
     "participantIdLabelField": "ID number for each participant",
     "participantIdLabelHint": "For example \"Iqama Number\". Asked of everyone on a booking, the person booking included. Leave empty to ask for nothing.",
+    "participantPermitLabelField": "Permit number for each participant",
+    "participantPermitLabelHint": "For example \"Nusuk Confirmation Number\". A permit is issued to one person, so this is asked of everyone on a booking rather than once per family. Leave empty to ask for nothing.",
     "busesField": "Buses",
     "busesHint": "Name each bus, separated by commas. Parties are seated on the first bus with room for all of them, and a family is never split across two. Leave empty for no buses.",
     "busSeatsField": "Seats per bus",

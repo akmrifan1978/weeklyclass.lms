@@ -489,6 +489,21 @@ export interface EventRegistrationSettings {
    */
   participantIdLabel?: string | null;
   /**
+   * Label for a SECOND number asked of every participant - a Nusuk permit on
+   * an Umrah or Hajj package, which is issued per person and not per family.
+   *
+   * Separate from `referenceLabel` above, which asks ONCE per booking. A
+   * permit number was collected there to begin with and that was wrong: a
+   * party of five holds five permits, and one box for the family either
+   * records one of them or none.
+   *
+   * Kept beside the ID number rather than merged with it because the two
+   * answer different questions - who this person is, and what they are
+   * permitted to do - and a manifest prints them in different columns.
+   * Stored in the same private document for the same reason that one is.
+   */
+  participantPermitLabel?: string | null;
+  /**
    * The coaches this event travels on, in the order they are filled.
    *
    * NAMED BY THE ORGANISER - "Bus A", "Bus B" - rather than generated, so
@@ -688,11 +703,14 @@ export interface BookingIdNumbers extends BaseDoc {
   /**
    * One entry per participant, in booking order.
    *
-   * The name travels with the number because the two are useless apart: a
-   * list of five numbers tells nobody which belongs to the child. Matching
-   * by position alone would break the first time a party is edited.
+   * The name travels with the numbers because they are useless apart: a list
+   * of five numbers tells nobody which belongs to the child. Matching by
+   * position alone would break the first time a party is edited.
+   *
+   * `permitNumber` is absent on entries written before permits were asked
+   * for per person rather than per booking.
    */
-  entries: { name: string; idNumber: string }[];
+  entries: { name: string; idNumber: string; permitNumber?: string }[];
 }
 
 export interface EventFinanceEntry extends BaseDoc {
