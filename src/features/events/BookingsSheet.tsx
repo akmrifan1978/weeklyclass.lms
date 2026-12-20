@@ -178,6 +178,27 @@ export function BookingsSheet({
    * booking. Folding them into one download with a chooser would put a
    * question in front of an organiser who already knows which one they want.
    */
+  /**
+   * Every booking's ID numbers, fetched together for a report.
+   *
+   * One read per booking, and no way around it: `bookingIdNumbers` has no
+   * list rule, deliberately, so the numbers cannot be pulled as a set by
+   * anybody - including this. A hundred reads against a daily fifty thousand
+   * is a price worth paying to keep that door shut.
+   *
+   * Skipped entirely where the event asks for no ID, which is every event but
+   * a package: an undefined index renders the columns away.
+   */
+  const loadIdNumbers = async (): Promise<bookings.IdNumberIndex | undefined> => {
+    if (!idLabel) return undefined;
+    const found = await Promise.all(
+      rows.map(async (row) => [row.id, (await bookings.idNumbersFor(row.id))?.entries ?? []] as const)
+    );
+    const index: bookings.IdNumberIndex = {};
+    for (const [id, entries] of found) if (entries.length > 0) index[id] = entries;
+    return index;
+  };
+
   const exportSummary = async () => {
     if (rows.length === 0) {
       toast.error(t('event.noAttendees'));
@@ -188,7 +209,7 @@ export function BookingsSheet({
         safeFilename(`${event?.title ?? 'event'}-summary`, 'xls'),
         // Figures for the organiser, not for whoever is handed this screen to
         // work the door. The same line the delete-everything button draws.
-        bookings.toSummarySheet(rows, event, isAdmin),
+        bookings.toSummarySheet(rows, event, isAdmin, await loadIdNumbers()),
         'application/vnd.ms-excel;charset=utf-8;'
       );
       toast.success(t('event.exported', { count: rows.length }));
@@ -211,8 +232,41 @@ export function BookingsSheet({
     try {
       await printDocument(
         safeFilename(`${event?.title ?? 'event'}-summary`, 'html'),
-        bookings.toPrintableReport(rows, event, isAdmin)
+        bookings.toPrintableReport(rows, event, isAdmin, await loadIdNumbers())
       );
+    } catch (err) {
+      toast.error(friendlyMessage(err, t));
+    }
+  };
+
+  /**
+   * The coach manifests - the sheet a driver is handed, not the one the
+   * organiser reads.
+   *
+   * Offered only on an event that runs coaches. On a family gathering it
+   * would be two more buttons producing a document about vehicles nobody is
+   * travelling on.
+   */
+  const exportManifest = async (onPaper: boolean) => {
+    if (rows.length === 0) {
+      toast.error(t('event.noAttendees'));
+      return;
+    }
+    try {
+      const index = await loadIdNumbers();
+      if (onPaper) {
+        await printDocument(
+          safeFilename(`${event?.title ?? 'event'}-manifest`, 'html'),
+          bookings.toPrintableManifest(rows, event, index)
+        );
+        return;
+      }
+      await saveTextFile(
+        safeFilename(`${event?.title ?? 'event'}-manifest`, 'xls'),
+        bookings.toBusManifest(rows, event, index),
+        'application/vnd.ms-excel;charset=utf-8;'
+      );
+      toast.success(t('event.exported', { count: rows.length }));
     } catch (err) {
       toast.error(friendlyMessage(err, t));
     }
@@ -248,6 +302,27 @@ export function BookingsSheet({
             variant="outline"
             onPress={() => void exportPdf()}
           />
+          {/* Only where there are coaches to make a manifest of. Two more
+              buttons on a family gathering would produce a document about
+              vehicles nobody is travelling on. */}
+          {buses.length > 0 ? (
+            <>
+              <Button
+                label={t('event.manifest')}
+                icon="bus-outline"
+                size="sm"
+                variant="outline"
+                onPress={() => void exportManifest(false)}
+              />
+              <Button
+                label={t('event.manifestPdf')}
+                icon="document-text-outline"
+                size="sm"
+                variant="outline"
+                onPress={() => void exportManifest(true)}
+              />
+            </>
+          ) : null}
           {/* Admin only, matching the rule the database enforces, and never
               offered on an empty list — there is nothing to delete, and a
               destructive button with nothing to destroy is just a trap. */}

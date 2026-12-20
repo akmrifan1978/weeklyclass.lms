@@ -1432,6 +1432,8 @@
     "exportExcel": "Excel වෙත නිර්යාත",
     "summary": "සාරාංශය",
     "summaryPdf": "PDF",
+    "manifest": "Bus manifest",
+    "manifestPdf": "Manifest PDF",
     "exported": "වෙන් කිරීම් {{count}} ක් නිර්යාත විය.",
     "noAttendees": "තවම කිසිවෙකු වෙන් කර නැත.",
     "none": "තවම සිදුවීම් නැත",
