@@ -142,6 +142,23 @@ const EMPTY: EventForm = {
   whatsappLink: '',
 };
 
+/**
+ * What the named coaches add up to, read off the form as it is being typed.
+ *
+ * Its own function because the form is rendered from a render prop that
+ * returns JSX directly, with nowhere to put a derived value - and because
+ * the three readings it gives (how many coaches, how many places each, how
+ * many places in all) are wanted in two places and must agree.
+ */
+function busPlanOf(form: EventForm): { count: number; seats: number; places: number } {
+  const count = form.buses
+    .split(',')
+    .map((name) => name.trim())
+    .filter(Boolean).length;
+  const seats = Number(form.busSeats) > 0 ? Math.floor(Number(form.busSeats)) : 0;
+  return { count, seats, places: count * seats };
+}
+
 /** True once the moment an event starts has already gone by. */
 function isPast(date: string, startTime: string): boolean {
   if (!date || !startTime) return false;
@@ -706,11 +723,17 @@ export function CalendarManager({ classScope }: { classScope?: string[] }) {
                 </>
               ) : null}
 
+              {/* The placeholder names the commonest answer outright. These two
+                  boxes decide whether a field EXISTS on the booking form, and
+                  an empty box looks identical to one somebody meant to leave
+                  empty - which is exactly how a Umrah package went live asking
+                  for neither a Nusuk number nor an Iqama. */}
               <TextField
                 label={t('event.referenceLabelField')}
                 value={form.referenceLabel}
                 onChangeText={(v) => set('referenceLabel', v)}
                 icon="card-outline"
+                placeholder="Nusuk Confirmation Number"
                 hint={t('event.referenceLabelHint')}
               />
 
@@ -728,6 +751,7 @@ export function CalendarManager({ classScope }: { classScope?: string[] }) {
                 value={form.participantIdLabel}
                 onChangeText={(v) => set('participantIdLabel', v)}
                 icon="id-card-outline"
+                placeholder="Iqama Number"
                 hint={t('event.participantIdLabelHint')}
               />
 
@@ -741,6 +765,13 @@ export function CalendarManager({ classScope }: { classScope?: string[] }) {
                 placeholder="Bus A, Bus B, Bus C"
                 hint={t('event.busesHint')}
               />
+              {/* Named coaches with no seat count do NOTHING - every party is
+                  allocated to no bus at all, silently, and the fault only shows
+                  up on a manifest where everybody is under "No bus". So the
+                  field is an error until it is answered, and the places the
+                  coaches add up to are printed back: a number the organiser can
+                  compare against the capacity above is worth more than a hint
+                  telling them to. */}
               {form.buses.trim() ? (
                 <TextField
                   label={t('event.busSeatsField')}
@@ -748,7 +779,13 @@ export function CalendarManager({ classScope }: { classScope?: string[] }) {
                   onChangeText={(v) => set('busSeats', v.replace(/[^0-9]/g, ''))}
                   keyboardType="number-pad"
                   icon="people-outline"
-                  hint={t('event.busSeatsHint')}
+                  placeholder="58"
+                  hint={
+                    busPlanOf(form).places > 0
+                      ? `${busPlanOf(form).count} \u00d7 ${busPlanOf(form).seats} = ${busPlanOf(form).places}`
+                      : t('event.busSeatsHint')
+                  }
+                  error={busPlanOf(form).places > 0 ? undefined : t('event.busSeatsRequired')}
                 />
               ) : null}
 

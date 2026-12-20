@@ -1472,6 +1472,7 @@
     "busesHint": "Name each bus, separated by commas. Parties are seated on the first bus with room for all of them, and a family is never split across two. Leave empty for no buses.",
     "busSeatsField": "Seats per bus",
     "busSeatsHint": "How many places each bus holds.",
+    "busSeatsRequired": "Enter how many places each bus holds, or no bus is allocated to anybody.",
     "moveToBus": "Move to bus",
     "noBus": "No bus",
     "ticket": "تذكرتك",
