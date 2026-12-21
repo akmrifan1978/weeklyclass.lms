@@ -1225,6 +1225,36 @@
       ]
     },
     {
+      "//": "promoCodes - listCodes, the admin Promo codes screen: every live code, newest first",
+      "collectionGroup": "promoCodes",
+      "queryScope": "COLLECTION",
+      "fields": [
+        {
+          "fieldPath": "deleted",
+          "order": "ASCENDING"
+        },
+        {
+          "fieldPath": "createdAt",
+          "order": "DESCENDING"
+        }
+      ]
+    },
+    {
+      "//": "passwordResets - watchPending, the live list of reset requests on the User manager",
+      "collectionGroup": "passwordResets",
+      "queryScope": "COLLECTION",
+      "fields": [
+        {
+          "fieldPath": "deleted",
+          "order": "ASCENDING"
+        },
+        {
+          "fieldPath": "createdAt",
+          "order": "DESCENDING"
+        }
+      ]
+    },
+    {
       "collectionGroup": "publicSchedule",
       "queryScope": "COLLECTION",
       "fields": [
