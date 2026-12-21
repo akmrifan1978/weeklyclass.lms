@@ -417,100 +417,109 @@ export function BookingsSheet({
           <Text style={styles.headerTitle} numberOfLines={2}>
             {event?.title}
           </Text>
-          {/* The door, first, because on the one night this screen is
-              busiest it is the only button anybody presses. Offered to
-              everybody who can open this sheet: the rules already say
-              that is somebody who works the door. */}
-          {rows.length > 0 ? (
+          {/* The buttons on a row of their own, and a row that WRAPS.
+              They used to share one line with the title, which squeezed
+              an event called "Annual Gathering 2026 JDC Weekly Class"
+              down to "Annual Gathern..." and pushed everything past
+              Export off the edge of the sheet - where there was no way
+              to reach them, because a row that does not wrap does not
+              scroll either. Every button added since made it worse. */}
+          <View style={styles.headerActions}>
+            {/* The door, first, because on the one night this screen is
+                busiest it is the only button anybody presses. Offered to
+                everybody who can open this sheet: the rules already say
+                that is somebody who works the door. */}
+            {rows.length > 0 ? (
+              <Button
+                label={t('event.scanDoor')}
+                icon="scan-outline"
+                size="sm"
+                onPress={() => setScanning(true)}
+              />
+            ) : null}
+            {/* The other action that ADDS rather than exporting: somebody
+                at the door with no account. The rest take the list away to
+                a file. */}
+            {isAdmin ? (
+              <Button
+                label={t('event.addVisitor')}
+                icon="person-add-outline"
+                size="sm"
+                onPress={() => setAddingVisitor(true)}
+              />
+            ) : null}
+            {/* The link itself, kept where the people who need it are. It can
+                still be set on the event form, which is where it lives; this is
+                for the organiser who finds out it is missing while standing in
+                front of the list, and for the one whose group has been remade
+                and whose invite now opens a group nobody is in. */}
+            {mayEditEvent && event?.registration ? (
+              <Button
+                label={t('event.whatsappGroup')}
+                icon="logo-whatsapp"
+                size="sm"
+                variant="outline"
+                onPress={() => {
+                  setLinkDraft(groupLink ?? '');
+                  setEditingLink(true);
+                }}
+              />
+            ) : null}
             <Button
-              label={t('event.scanDoor')}
-              icon="scan-outline"
-              size="sm"
-              onPress={() => setScanning(true)}
-            />
-          ) : null}
-          {/* The other action that ADDS rather than exporting: somebody
-              at the door with no account. The rest take the list away to
-              a file. */}
-          {isAdmin ? (
-            <Button
-              label={t('event.addVisitor')}
-              icon="person-add-outline"
-              size="sm"
-              onPress={() => setAddingVisitor(true)}
-            />
-          ) : null}
-          {/* The link itself, kept where the people who need it are. It can
-              still be set on the event form, which is where it lives; this is
-              for the organiser who finds out it is missing while standing in
-              front of the list, and for the one whose group has been remade
-              and whose invite now opens a group nobody is in. */}
-          {mayEditEvent && event?.registration ? (
-            <Button
-              label={t('event.whatsappGroup')}
-              icon="logo-whatsapp"
+              label={t('event.exportExcel')}
+              icon="download-outline"
               size="sm"
               variant="outline"
-              onPress={() => {
-                setLinkDraft(groupLink ?? '');
-                setEditingLink(true);
-              }}
+              onPress={() => void exportSheet()}
             />
-          ) : null}
-          <Button
-            label={t('event.exportExcel')}
-            icon="download-outline"
-            size="sm"
-            variant="outline"
-            onPress={() => void exportSheet()}
-          />
-          <Button
-            label={t('event.summary')}
-            icon="stats-chart-outline"
-            size="sm"
-            variant="outline"
-            onPress={() => void exportSummary()}
-          />
-          <Button
-            label={t('event.summaryPdf')}
-            icon="print-outline"
-            size="sm"
-            variant="outline"
-            onPress={() => void exportPdf()}
-          />
-          {/* Only where there are coaches to make a manifest of. Two more
-              buttons on a family gathering would produce a document about
-              vehicles nobody is travelling on. */}
-          {buses.length > 0 ? (
-            <>
-              <Button
-                label={t('event.manifest')}
-                icon="bus-outline"
-                size="sm"
-                variant="outline"
-                onPress={() => void exportManifest(false)}
-              />
-              <Button
-                label={t('event.manifestPdf')}
-                icon="document-text-outline"
-                size="sm"
-                variant="outline"
-                onPress={() => void exportManifest(true)}
-              />
-            </>
-          ) : null}
-          {/* Admin only, matching the rule the database enforces, and never
-              offered on an empty list — there is nothing to delete, and a
-              destructive button with nothing to destroy is just a trap. */}
-          {isAdmin && rows.length > 0 ? (
             <Button
-              label={t('event.deleteAll')}
-              icon="trash-outline"
+              label={t('event.summary')}
+              icon="stats-chart-outline"
               size="sm"
-              variant="ghost"
-              onPress={() => setConfirmDeleteAll(true)}
+              variant="outline"
+              onPress={() => void exportSummary()}
             />
-          ) : null}
+            <Button
+              label={t('event.summaryPdf')}
+              icon="print-outline"
+              size="sm"
+              variant="outline"
+              onPress={() => void exportPdf()}
+            />
+            {/* Only where there are coaches to make a manifest of. Two more
+                buttons on a family gathering would produce a document about
+                vehicles nobody is travelling on. */}
+            {buses.length > 0 ? (
+              <>
+                <Button
+                  label={t('event.manifest')}
+                  icon="bus-outline"
+                  size="sm"
+                  variant="outline"
+                  onPress={() => void exportManifest(false)}
+                />
+                <Button
+                  label={t('event.manifestPdf')}
+                  icon="document-text-outline"
+                  size="sm"
+                  variant="outline"
+                  onPress={() => void exportManifest(true)}
+                />
+              </>
+            ) : null}
+            {/* Admin only, matching the rule the database enforces, and never
+                offered on an empty list — there is nothing to delete, and a
+                destructive button with nothing to destroy is just a trap. */}
+            {isAdmin && rows.length > 0 ? (
+              <Button
+                label={t('event.deleteAll')}
+                icon="trash-outline"
+                size="sm"
+                variant="ghost"
+                onPress={() => setConfirmDeleteAll(true)}
+              />
+            ) : null}
+          </View>
         </View>
 
         {pending > 0 ? (
@@ -1317,17 +1326,19 @@ const styles = StyleSheet.create({
     marginBottom: spacing.md,
   },
   header: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    gap: spacing.md,
+    gap: spacing.sm,
     marginBottom: spacing.md,
   },
   headerTitle: {
-    flex: 1,
     fontSize: fontSize.sm,
     fontWeight: fontWeight.bold,
     color: colors.primary,
+  },
+  headerActions: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    alignItems: 'center',
+    gap: spacing.sm,
   },
   pendingBanner: {
     backgroundColor: colors.warningSoft,
