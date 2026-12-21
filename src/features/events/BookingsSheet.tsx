@@ -140,6 +140,7 @@ export function BookingsSheet({
 
   const [busyId, setBusyId] = useState<string | null>(null);
   const [confirmCancel, setConfirmCancel] = useState<EventRegistration | null>(null);
+  const [confirmUnapprove, setConfirmUnapprove] = useState<EventRegistration | null>(null);
   const [rejecting, setRejecting] = useState<EventRegistration | null>(null);
   const [rejectReason, setRejectReason] = useState('');
   const [partPaying, setPartPaying] = useState<EventRegistration | null>(null);
@@ -682,6 +683,33 @@ export function BookingsSheet({
                         }}
                       />
                     ) : null}
+                    {/*
+                      The way back out of an approval.
+
+                      Approving used to be a one-way door: the only undo was
+                      Cancel, which ends the booking and makes the person
+                      apply again - a heavy answer to the wrong row being
+                      tapped on a list of sixty. This puts the request back
+                      where it was and gives the seats back, and leaves the
+                      party, the number and the reference alone.
+
+                      Not offered once money has been recorded. Taking the
+                      approval back from somebody whose contribution you have
+                      accepted is a refund decision, and this asks about no
+                      refunds: Mark unpaid first, or cancel and refund.
+                    */}
+                    {(row.status === 'confirmed' || row.status === 'awaitingPayment') &&
+                    !row.paid &&
+                    bookings.netReceivedOn(row) === 0 ? (
+                      <Button
+                        label={t('event.unapprove')}
+                        icon="arrow-undo-outline"
+                        size="sm"
+                        variant="outline"
+                        onPress={() => setConfirmUnapprove(row)}
+                      />
+                    ) : null}
+
                     {/* The group link, to this booking's own number.
                         Offered on a place that is actually held - a pending
                         request has been promised nothing, and a cancelled one
@@ -1086,6 +1114,27 @@ export function BookingsSheet({
             setDeletingAll(false);
             setConfirmDeleteAll(false);
           }
+        }}
+      />
+
+      <ConfirmDialog
+        visible={Boolean(confirmUnapprove)}
+        title={t('event.unapprove')}
+        message={t('event.unapproveWarning', {
+          name: confirmUnapprove?.userName ?? '',
+          count: confirmUnapprove?.seats ?? 0,
+        })}
+        confirmLabel={t('event.unapprove')}
+        loading={busyId === confirmUnapprove?.id}
+        onCancel={() => setConfirmUnapprove(null)}
+        onConfirm={async () => {
+          const row = confirmUnapprove;
+          if (!row || !user) return;
+          await run(row, async () => {
+            await bookings.unapprove(row, user);
+            toast.success(t('event.unapproved'));
+          });
+          setConfirmUnapprove(null);
         }}
       />
 

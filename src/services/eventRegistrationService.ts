@@ -945,6 +945,120 @@ export async function confirmBooking(
 }
 
 /**
+ * Takes an approval back, and puts the request where it was.
+ *
+ * WHY THIS EXISTS. Approving was a one-way door. The only way out of a
+ * booking approved by mistake - the wrong row on a list of sixty, a name read
+ * twice - was to cancel it, which ends the booking and makes the person apply
+ * again. That is a heavy answer to a slip of the thumb, and it loses the
+ * request: the serial, the party, the reference, the coach preference, all of
+ * it gone so somebody can retype it.
+ *
+ * So this undoes exactly what `confirmBooking` did and nothing else. The
+ * status goes back to `pending`, the seats go back to the event, the coach
+ * gives back the places it was holding, and the stamps that say who approved
+ * it and when are cleared - a booking that reads "approved by Rifan" while
+ * sitting in the pending list is a worse lie than no record at all. The
+ * booking itself is untouched: who is coming, what they owe, what number they
+ * were given.
+ *
+ * WHAT IT REFUSES. A booking with money on it. Taking the approval back from
+ * somebody whose contribution you have already accepted is not a correction,
+ * it is a refund decision - which `cancel` asks about by name and this does
+ * not ask about at all. The remedy is said in the message: reverse the
+ * payment first, or cancel and refund. Two steps, each one reversible, each
+ * one leaving its own line in the audit log.
+ *
+ * It is also the reason the figures stay honest. A pending request marked
+ * paid is a state nothing else in the app knows how to read.
+ */
+export async function unapprove(
+  registration: EventRegistration,
+  actor: AppUser
+): Promise<void> {
+  if (registration.status !== 'confirmed' && registration.status !== 'awaitingPayment') {
+    throw new AppError('event.notApproved', 'failed-precondition');
+  }
+  if (registration.paid === true || netReceivedOn(registration) > 0) {
+    throw new AppError('event.unapprovePaid', 'failed-precondition');
+  }
+
+  const eventRef = doc(db, COLLECTIONS.calendarEvents, registration.eventId);
+  const bookingRef = doc(db, COLLECTIONS.eventRegistrations, registration.id);
+
+  await runTransaction(db, async (tx) => {
+    const fresh = await tx.get(eventRef);
+    const booking = await tx.get(bookingRef);
+    if (!booking.exists()) return;
+    const live = booking.data() as EventRegistration;
+
+    /*
+     * Both questions asked again, of the document rather than the screen.
+     *
+     * The list this button was pressed from may be minutes old, and in that
+     * time the money may have arrived or somebody else may have cancelled the
+     * booking outright. Releasing seats twice is how a count goes wrong in the
+     * direction nobody notices until the hall is oversold.
+     */
+    if (live.status !== 'confirmed' && live.status !== 'awaitingPayment') return;
+    if (live.paid === true || netReceivedOn(live) > 0) {
+      throw new AppError('event.unapprovePaid', 'failed-precondition');
+    }
+
+    tx.update(bookingRef, {
+      status: 'pending',
+      // Not travelling: a request waiting on the organiser holds no coach,
+      // which is the state `confirmBooking` allocates one out of.
+      bus: null,
+      confirmedAt: null,
+      confirmedBy: null,
+      // Re-queued, so approving again tells the person again.
+      confirmationEmailedAt: null,
+      updatedAt: serverTimestamp(),
+    });
+
+    if (fresh.exists()) {
+      const current = fresh.data() as CalendarEvent;
+      const taken = current.registeredCount ?? 0;
+      tx.update(eventRef, {
+        // Clamped at zero for the same reason cancelling clamps it: a count
+        // that has already drifted must not be driven negative here and let
+        // the event oversell afterwards.
+        registeredCount: Math.max(0, taken - (Number(live.seats) || 0)),
+        ...(live.bus
+          ? { busLoad: releaseBus(current.busLoad, live.bus, Number(live.seats) || 0) }
+          : {}),
+      });
+    }
+  });
+  forgetBookings();
+  // The scan page reads its status from here, so the ticket stops being valid
+  // at the door in the same breath.
+  await refreshPublicTicket(registration.id);
+
+  // They were told they were approved. Being told nothing now, and finding a
+  // ticket that no longer scans, is the worse of the two messages.
+  if (actor.uid !== registration.userId) {
+    void notify(
+      registration,
+      actor,
+      'Booking back with the organisers',
+      `Your place at "${registration.eventTitle}" is being looked at again and is not approved ` +
+        `at the moment. Nothing else about your booking has changed. Please contact the ` +
+        `organisers if you were expecting it to be confirmed.`
+    );
+  }
+
+  void audit.log({
+    actor,
+    action: 'UPDATE',
+    collection: COLLECTIONS.eventRegistrations,
+    documentId: registration.id,
+    summary: `Undid the approval of ${registration.userName}'s booking for "${registration.eventTitle}"`,
+  });
+}
+
+/**
  * Cancels a booking and returns the seats.
  *
  * The booking is marked cancelled rather than deleted: an admin reconciling
