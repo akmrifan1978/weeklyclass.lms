@@ -34,7 +34,7 @@ import { AppHeader, AsyncBoundary, Card, Screen, SkeletonList, Spacer } from '@/
  */
 const PER_SIDE = 12;
 
-export function EventDashboard({ route }: { route: '(admin)' | '(teacher)' }) {
+export function EventDashboard({ route }: { route: '(admin)' | '(teacher)' | '(student)' }) {
   const { t } = useTranslation();
   const router = useRouter();
 

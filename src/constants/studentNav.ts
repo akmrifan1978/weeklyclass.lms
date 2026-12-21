@@ -28,6 +28,17 @@ const STUDENT_TOOLS: {
   { permissions: ['UPLOAD_VIDEO'], icon: 'mic-outline', labelKey: 'nav.recordings', route: '/(student)/manage/recordings' },
   { permissions: ['UPLOAD_MATERIAL'], icon: 'cloud-upload-outline', labelKey: 'nav.materials', route: '/(student)/manage/materials' },
   { permissions: ['MANAGE_ARTICLES'], icon: 'newspaper-outline', labelKey: 'nav.articles', route: '/(student)/manage/articles' },
+  /*
+   * The event desk. Not under manage/ like the rest: this one is a whole
+   * section of its own with an event list and an accounts page beneath it,
+   * and it already exists as /(student)/event-dashboard.
+   *
+   * Either permission opens it, because they are two halves of one job -
+   * VIEW_EVENT_DASHBOARD reads the figures and MANAGE_EVENT_FINANCE changes
+   * them, and somebody given only the second would otherwise be handed a
+   * screen with nothing on it.
+   */
+  { permissions: ['VIEW_EVENT_DASHBOARD', 'MANAGE_EVENT_FINANCE'], icon: 'wallet-outline', labelKey: 'eventDash.title', route: '/(student)/event-dashboard' },
 ];
 
 /**
