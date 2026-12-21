@@ -1059,6 +1059,156 @@ export async function unapprove(
 }
 
 /**
+ * The code a scan produced, or null when it was not one of ours.
+ *
+ * A ticket's QR carries a LINK, so a camera hands back the whole address and
+ * the code is its last segment. A six-character code typed in by hand is
+ * accepted on the same terms, because the code is printed under the QR for
+ * exactly the night the camera will not read it.
+ *
+ * NOTHING IS GUESSED AT. The alphabet a code is built from has no 0, 1, O or
+ * I in it, precisely so none of those four can be misread as another - which
+ * also means a typed O is not a ticket, and there is no honest character to
+ * turn it into. A code that is not one this app could have issued is refused
+ * and the door is told so, rather than quietly becoming somebody else's
+ * booking. Spacing and punctuation are dropped; letters and digits are not.
+ */
+export function codeFromScan(scanned: string): string | null {
+  const text = String(scanned ?? '').trim();
+  if (!text) return null;
+
+  // A link: everything after the last slash, before any ?query or #hash.
+  const tail = text.split(/[?#]/)[0].replace(/\/+$/, '').split('/').pop() ?? text;
+
+  const code = tail.toUpperCase().replace(/[^A-Z0-9]/g, '');
+
+  if (code.length !== 6) return null;
+  // Every character must be one the generator can produce. A URL from
+  // somewhere else that happens to end in six characters is not a ticket.
+  for (const character of code) if (!CODE_ALPHABET.includes(character)) return null;
+  return code;
+}
+
+/**
+ * The booking a scanned code belongs to, found in a list already in hand.
+ *
+ * NO READ. The door sheet holds every booking for the event, and the code is
+ * a function of the booking's id, so the match is arithmetic over a list that
+ * is already in memory. At a door with two hundred people queueing, a scan
+ * that costs a round trip to Jeddah is a scan that holds up the queue - and
+ * one that fails when the hall's signal does.
+ */
+export function bookingForCode(
+  rows: EventRegistration[],
+  code: string
+): EventRegistration | null {
+  return rows.find((row) => ticketCode(row.id) === code) ?? null;
+}
+
+/** Whether this booking may be let in at all. */
+export function arrivalBlockedReason(
+  registration: EventRegistration
+): 'event.scanNotApproved' | null {
+  return registration.status === 'confirmed' || registration.status === 'awaitingPayment'
+    ? null
+    : 'event.scanNotApproved';
+}
+
+/**
+ * Writes down that these people walked in.
+ *
+ * WHY A SEAT COUNT AND NOT A YES. A booking is a family, and the family that
+ * booked five seats arrives as four more often than not. An organiser
+ * counting plates from the approved list lays five; counting them from this
+ * one lays four. The default is the whole party because the door is not the
+ * place to make a family count themselves, and the number is corrected from
+ * the list afterwards when somebody says otherwise.
+ *
+ * NOT AUDITED, deliberately. Two hundred arrivals would be two hundred lines
+ * in a log read for the unusual, burying everything else that happened that
+ * evening - and the fact is already on the booking, with the steward who
+ * scanned it and the minute they did. Undoing one IS audited, below, because
+ * that erases a record rather than making one.
+ *
+ * SCANNING TWICE IS NOT AN ERROR here: this refuses it so the door is told
+ * plainly, rather than quietly moving the time and losing when they really
+ * came in.
+ */
+export async function markArrived(
+  registration: EventRegistration,
+  actor: AppUser,
+  seats?: number
+): Promise<void> {
+  const blocked = arrivalBlockedReason(registration);
+  if (blocked) throw new AppError(blocked, 'failed-precondition');
+  if (registration.arrivedAt) throw new AppError('event.alreadyArrived', 'already-exists');
+
+  const booked = Number(registration.seats) || 0;
+  // Clamped to the booking. Nobody arrives in greater numbers than they
+  // booked without booking again, and a count above the party would put the
+  // evening's total above the list it is checked against.
+  const came = Math.max(1, Math.min(Math.round(Number(seats ?? booked)) || booked, booked));
+
+  await updateDocById<EventRegistration>(COLLECTIONS.eventRegistrations, registration.id, {
+    arrivedAt: new Date(),
+    arrivedBy: actor.uid,
+    arrivedSeats: came,
+  });
+  forgetBookings();
+}
+
+/** Corrects how many of a party turned up, once they are already in. */
+export async function setArrivedSeats(
+  registration: EventRegistration,
+  seats: number
+): Promise<void> {
+  if (!registration.arrivedAt) throw new AppError('event.notArrived', 'failed-precondition');
+  const booked = Number(registration.seats) || 0;
+  const came = Math.max(1, Math.min(Math.round(Number(seats) || booked), booked));
+  await updateDocById<EventRegistration>(COLLECTIONS.eventRegistrations, registration.id, {
+    arrivedSeats: came,
+  });
+  forgetBookings();
+}
+
+/**
+ * Takes an arrival back - the wrong ticket scanned, or the right one twice.
+ *
+ * Audited where marking one is not: this is the only action here that makes
+ * a record disappear, and an attendance count that quietly went down is the
+ * sort of thing somebody asks about a week later.
+ */
+export async function undoArrival(
+  registration: EventRegistration,
+  actor: AppUser
+): Promise<void> {
+  if (!registration.arrivedAt) throw new AppError('event.notArrived', 'failed-precondition');
+
+  await updateDocById<EventRegistration>(COLLECTIONS.eventRegistrations, registration.id, {
+    arrivedAt: null,
+    arrivedBy: null,
+    arrivedSeats: null,
+  });
+  forgetBookings();
+
+  void audit.log({
+    actor,
+    action: 'UPDATE',
+    collection: COLLECTIONS.eventRegistrations,
+    documentId: registration.id,
+    summary: `Took back the door arrival of ${registration.userName} at "${registration.eventTitle}"`,
+  });
+}
+
+/** How many people are actually in the room, across a whole list. */
+export function arrivedCount(rows: EventRegistration[]): number {
+  return rows.reduce(
+    (total, row) =>
+      row.arrivedAt ? total + (Number(row.arrivedSeats) || Number(row.seats) || 0) : total,
+    0
+  );
+}
+/**
  * Cancels a booking and returns the seats.
  *
  * The booking is marked cancelled rather than deleted: an admin reconciling

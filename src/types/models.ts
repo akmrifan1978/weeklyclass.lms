@@ -837,6 +837,27 @@ export interface EventRegistration extends BaseDoc {
   /** When it was confirmed, and by whom. Absent while pending. */
   confirmedAt?: unknown;
   confirmedBy?: string | null;
+  /**
+   * Who actually walked through the door, and when.
+   *
+   * A SEPARATE QUESTION FROM `status`, and the gathering is the reason the
+   * two cannot be folded together: a confirmed booking says a place was
+   * granted, not that anybody used it. Four of the places at a family
+   * gathering are always somebody who stayed at home, and an organiser
+   * ordering food from the approved count orders for them too.
+   *
+   * `arrivedSeats` is how many of the party turned up, which defaults to
+   * all of them because that is the common case and the door is not the
+   * place to ask a family to count themselves. It is corrected from the
+   * list afterwards when somebody says four of us came, not five.
+   *
+   * Absent means not seen at the door. It is never written false: a
+   * booking nobody scanned and a booking scanned and turned away are
+   * different facts, and only the second of them is this field's business.
+   */
+  arrivedAt?: FireDate;
+  arrivedBy?: string | null;
+  arrivedSeats?: number | null;
   /** When a pending request was declined, by whom, and why. */
   rejectedAt?: unknown;
   rejectedBy?: string | null;
