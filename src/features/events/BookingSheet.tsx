@@ -59,12 +59,34 @@ export function BookingSheet({
   onClose,
   onConfirm,
   editing = null,
+  walkIn = false,
 }: {
   event: CalendarEvent | null;
   visible: boolean;
   submitting: boolean;
   onClose: () => void;
-  onConfirm: (party: PartyMember[], reference: string, promoCode: string) => void;
+  onConfirm: (
+    party: PartyMember[],
+    reference: string,
+    promoCode: string,
+    mobile: string
+  ) => void;
+  /**
+   * An admin putting a VISITOR on the list: somebody at the door with no
+   * account, or a guest the centre invited.
+   *
+   * The same form again, for the third time, because the questions are
+   * identical - who is coming, in which band, with which papers - and three
+   * copies of a party editor would drift apart within a month. What differs
+   * is only where the first person comes from. Booking: the signed-in
+   * person, read from their profile. Editing: the booking being corrected.
+   * A visitor: typed, because nobody in the system is them.
+   *
+   * The mobile is typed here too, and nowhere else. An ordinary booking takes
+   * it from the profile; a visitor has no profile, and a name with no way to
+   * reach them is most of the value of the list gone.
+   */
+  walkIn?: boolean;
   /**
    * An existing booking being corrected, rather than a new one being made.
    *
@@ -126,6 +148,8 @@ export function BookingSheet({
   const [selfAttending, setSelfAttending] = useState(editing?.booker.attending ?? true);
   const [selfId, setSelfId] = useState(editing?.booker.idNumber ?? '');
   const [selfPermit, setSelfPermit] = useState(editing?.booker.permitNumber ?? '');
+  const [visitorName, setVisitorName] = useState('');
+  const [visitorMobile, setVisitorMobile] = useState('');
 
   /**
    * The promo code, checked while it is being typed rather than on submit.
@@ -219,13 +243,13 @@ export function BookingSheet({
    * from their date of birth rather than chosen, which removes the only way
    * that price could be got wrong on purpose.
    */
-  const selfGender: Gender = editing ? editedSelfGender : ((user?.gender as Gender) ?? 'male');
+  const selfGender: Gender = editing || walkIn ? editedSelfGender : ((user?.gender as Gender) ?? 'male');
   const derivedAge = ageGroupFromDateOfBirth(user?.dateOfBirth);
   // No date of birth on file — teachers and admins have none — so the adult
   // band stands in. It charges rather than admits free, which is the safe
   // direction for a value nobody supplied.
-  const selfAge: AgeGroup = editing ? editedSelfAge : (derivedAge ?? 'adult');
-  const selfName = editing ? editing.booker.name : (user?.fullName ?? '');
+  const selfAge: AgeGroup = editing || walkIn ? editedSelfAge : (derivedAge ?? 'adult');
+  const selfName = walkIn ? visitorName : editing ? editing.booker.name : (user?.fullName ?? '');
 
   // The booker leads the party when they are in it, and the family rows
   // follow. With their place given up the list is the family alone, so the
@@ -264,12 +288,18 @@ export function BookingSheet({
   return (
     <FormSheet
       visible={visible}
-      title={editing ? t('event.editBooking') : t('event.registration')}
+      title={
+        walkIn ? t('event.addVisitor') : editing ? t('event.editBooking') : t('event.registration')
+      }
       onClose={onClose}
-      onSubmit={() => onConfirm(party, reference, promoState.ok ? promoCode : '')}
+      onSubmit={() =>
+        onConfirm(party, reference, promoState.ok ? promoCode : '', visitorMobile)
+      }
       submitting={submitting}
       submitDisabled={empty}
-      submitLabel={editing ? t('common.save') : t('event.confirmBooking')}
+      submitLabel={
+        walkIn ? t('event.addVisitor') : editing ? t('common.save') : t('event.confirmBooking')
+      }
     >
       {event ? (
         <View style={styles.summary}>
@@ -300,7 +330,9 @@ export function BookingSheet({
         <Text style={styles.waitlist}>{t('event.waitlistNotice')}</Text>
       ) : null}
 
-      <Text style={styles.label}>{t('event.mainParticipant')}</Text>
+      <Text style={styles.label}>
+        {walkIn ? t('event.visitor') : t('event.mainParticipant')}
+      </Text>
       {/* Each person is ONE enclosed card rather than a run of full-width
           boxes down the page. With two numbers asked of everybody, a party
           of five was fifteen stacked fields with nothing on screen saying
@@ -314,12 +346,21 @@ export function BookingSheet({
             the one the ticket is issued to - so taking it off the list must
             not take it off the screen. A row that vanished would read as a
             form that had lost it. */}
-        <Text
-          style={[styles.selfName, selfAttending ? null : styles.selfNameOff]}
-          numberOfLines={1}
-        >
-          {selfName}
-        </Text>
+        {walkIn ? (
+          <TextField
+            value={visitorName}
+            onChangeText={setVisitorName}
+            placeholder={t('auth.fullName')}
+            containerStyle={{ flex: 2, marginBottom: 0 }}
+          />
+        ) : (
+          <Text
+            style={[styles.selfName, selfAttending ? null : styles.selfNameOff]}
+            numberOfLines={1}
+          >
+            {selfName}
+          </Text>
+        )}
         {!selfAttending ? null : editing ? (
           // Editing: the band is a real choice, because correcting it is the
           // commonest fix an organiser needs and it decides the price. The
@@ -358,19 +399,35 @@ export function BookingSheet({
             use it. Nothing is said in words about why somebody would press
             it: the seat count below drops by one as they watch, which is the
             whole of the explanation and needs no translating. */}
-        <IconButton
-          icon={selfAttending ? 'close-outline' : 'add'}
-          label={selfAttending ? t('common.remove') : t('common.add')}
-          size={34}
-          color={selfAttending ? colors.danger : brand.navy}
-          background={selfAttending ? colors.dangerSoft : colors.surfaceMuted}
-          onPress={() => setSelfAttending((on) => !on)}
-        />
+        {/* Not offered to a visitor. Their place is the whole booking - there
+            is no account underneath it to leave behind, so taking it off
+            would leave a record of nobody. */}
+        {walkIn ? null : (
+          <IconButton
+            icon={selfAttending ? 'close-outline' : 'add'}
+            label={selfAttending ? t('common.remove') : t('common.add')}
+            size={34}
+            color={selfAttending ? colors.danger : brand.navy}
+            background={selfAttending ? colors.dangerSoft : colors.surfaceMuted}
+            onPress={() => setSelfAttending((on) => !on)}
+          />
+        )}
       </View>
       {/* Asked of the booker too, which is the whole of "including main
           participant": a trip manifest with every name but the person who
           organised it is a manifest that fails at the airport. Not asked when
           they are not travelling. */}
+      {walkIn ? (
+        <TextField
+          label={t('auth.mobile')}
+          value={visitorMobile}
+          onChangeText={setVisitorMobile}
+          keyboardType="phone-pad"
+          icon="call-outline"
+          containerStyle={{ marginTop: spacing.sm, marginBottom: 0 }}
+        />
+      ) : null}
+
       {asksPapers && selfAttending ? (
         <View style={styles.papers}>
           {idLabel ? (

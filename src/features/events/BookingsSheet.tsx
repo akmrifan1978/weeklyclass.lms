@@ -160,6 +160,8 @@ export function BookingsSheet({
   >([]);
   const [movingBus, setMovingBus] = useState<EventRegistration | null>(null);
   const [search, setSearch] = useState('');
+  const [addingVisitor, setAddingVisitor] = useState(false);
+  const [savingVisitor, setSavingVisitor] = useState(false);
 
   const buses = bookings.busesOf(event?.registration);
   const asksPapers = Boolean(
@@ -343,6 +345,16 @@ export function BookingsSheet({
           <Text style={styles.headerTitle} numberOfLines={2}>
             {event?.title}
           </Text>
+          {/* First among the actions because it is the only one that ADDS
+              anything; the rest take the list away to a file. */}
+          {isAdmin ? (
+            <Button
+              label={t('event.addVisitor')}
+              icon="person-add-outline"
+              size="sm"
+              onPress={() => setAddingVisitor(true)}
+            />
+          ) : null}
           <Button
             label={t('event.exportExcel')}
             icon="download-outline"
@@ -478,6 +490,10 @@ export function BookingsSheet({
                     they typed, so it needs no label and no translating. Shown
                     only on an event that runs coaches. */}
                 {row.bus ? <Chip label={row.bus} tone="success" /> : null}
+                {/* Said on the row, because a free place that leaves no mark is
+                    indistinguishable from an unpaid one - and an organiser going
+                    down this list chasing money must not chase a guest. */}
+                {row.walkIn ? <Chip label={t('event.visitor')} tone="muted" /> : null}
                 {/* The figure, only where the event has one to show.
                     On an event whose contribution is agreed with each family
                     this chip was reading a zero on every booking taken since
@@ -790,6 +806,34 @@ export function BookingsSheet({
               toast.success(t('event.bookingUpdated'));
             });
             setEditingBooking(null);
+          }}
+        />
+      ) : null}
+
+      {/* The booking form again, in its third mode. A visitor is typed rather
+          than read from an account, and the place costs nothing. */}
+      {addingVisitor && event ? (
+        <BookingSheet
+          event={event}
+          visible
+          walkIn
+          submitting={savingVisitor}
+          onClose={() => setAddingVisitor(false)}
+          onConfirm={async (party, reference, _promo, mobile) => {
+            if (!user) return;
+            setSavingVisitor(true);
+            try {
+              await bookings.addWalkIn(event, party, mobile, user, reference);
+              toast.success(t('event.visitorAdded'));
+              setAddingVisitor(false);
+              await reload();
+              // The card behind shows a seat count this has just moved.
+              onChanged();
+            } catch (err) {
+              toast.error(friendlyMessage(err, t));
+            } finally {
+              setSavingVisitor(false);
+            }
           }}
         />
       ) : null}

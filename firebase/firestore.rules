@@ -944,7 +944,7 @@ service cloud.firestore {
       // booking for a priced event was rejected here with no sensible reason
       // to show the person. `paid == false` above still holds for it, so this
       // grants no booking a ticket and no booking a payment.
-      allow create: if isSignedIn()
+      allow create: if (isSignedIn()
                     && request.resource.data.userId == request.auth.uid
                     && request.resource.data.seats is int
                     && request.resource.data.seats > 0
@@ -956,7 +956,51 @@ service cloud.firestore {
                              || request.resource.data.status == 'awaitingPayment')
                             && !bookingsNeedApproval()
                             && eventHasRoom(request.resource.data.eventId,
-                                            request.resource.data.seats)));
+                                            request.resource.data.seats))))
+
+                    // AN ADMIN PUTS A VISITOR ON THE LIST.
+                    //
+                    // Somebody at the door with no account, or a guest the
+                    // centre invited. Every clause above assumes a person
+                    // booking for themselves, and a visitor breaks three of
+                    // them at once: there is no account to match, approval
+                    // is meaningless when the organiser is the one adding
+                    // them, and the place is free without a code.
+                    //
+                    // What is NOT given up:
+                    //
+                    // `amount == 0` is enforced here and not merely in the
+                    // app. This branch is the one way to write a booking
+                    // that is not your own, and it stays shut to money: a
+                    // free guest is recorded, a sum owed is not. An admin
+                    // wanting to charge somebody uses the ordinary path and
+                    // leaves the ordinary trail.
+                    //
+                    // `paid == false` for the same reason - no write here
+                    // may claim money arrived.
+                    //
+                    // `eventHasRoom` still holds. An admin is the authority
+                    // on who comes in, but a count that quietly passes its
+                    // own capacity makes every other reader's "places left"
+                    // wrong, the public page included while it is still
+                    // taking bookings. Raising the capacity is one field and
+                    // leaves the numbers honest.
+                    //
+                    // `userId` is still the admin's own, so the invariant
+                    // every other rule here leans on is untouched: a
+                    // booking's userId is the account that wrote it. The
+                    // `walkIn` flag is what says the place belongs to
+                    // somebody else.
+                    || (isAdmin()
+                        && request.resource.data.walkIn == true
+                        && request.resource.data.userId == request.auth.uid
+                        && request.resource.data.status == 'confirmed'
+                        && request.resource.data.amount == 0
+                        && request.resource.data.paid == false
+                        && request.resource.data.seats is int
+                        && request.resource.data.seats > 0
+                        && eventHasRoom(request.resource.data.eventId,
+                                        request.resource.data.seats));
 
       // Two writes share this rule, and self-cancelling is deliberately not one
       // of them.
