@@ -317,7 +317,20 @@ export function EventsScreen({
                           onPress={() => setManage(event)}
                         />
                       </>
-                    ) : mine ? (
+                    ) : null}
+
+                    {/*
+                      Beside the door buttons, never instead of them.
+
+                      Somebody handed MANAGE_EVENT_BOOKINGS is a helper AND a
+                      person with a family to bring. This used to REPLACE
+                      their own Book button with the organiser's, so the two
+                      students running the desk were the only two who could
+                      not register for the gathering they were registering
+                      everybody else for - and nothing on the screen said why.
+                      An organiser attends their own events.
+                    */}
+                    {mine ? (
                       <>
                         {/*
                           The registration number, on the card as well.
@@ -380,7 +393,13 @@ export function EventsScreen({
                         )}
                       </>
                     ) : blocked ? (
-                      <Text style={styles.blocked}>{t(blocked)}</Text>
+                      /* Why it cannot be booked is for the person who came to
+                         book. Somebody working the door either set that state
+                         or can read it off the event, and does not need the
+                         sentence repeated on every card. */
+                      canManageBookings ? null : (
+                        <Text style={styles.blocked}>{t(blocked)}</Text>
+                      )
                     ) : (
                       // A full event still takes requests. The button says which
                       // it is, because "Book" on a full event promises a seat
