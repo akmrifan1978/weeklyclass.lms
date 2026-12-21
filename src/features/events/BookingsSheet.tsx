@@ -69,6 +69,57 @@ function withIdNumbers(
   };
 }
 
+/**
+ * Everything about a booking worth searching, folded flat.
+ *
+ * Spaces and punctuation come out of BOTH the needle and the haystack: the
+ * ticket code is shown as "8 AYJ9M" and nobody types the space, the mobile
+ * is stored as "+966 538230355" and is read off a phone as "0538230355".
+ * A search that only matched what the screen happens to render is a search
+ * the organiser stops trusting after the first miss.
+ *
+ * EVERY participant's name is in here, not just the booker's. Half the
+ * people at a gathering are somebody's wife or child and appear nowhere but
+ * the party list - looking one up by name is exactly when a search is
+ * reached for.
+ */
+function searchable(row: EventRegistration): string {
+  return fold(
+    [
+      row.userName,
+      row.userMobile,
+      row.reference,
+      row.bus,
+      row.serial != null ? String(row.serial) : '',
+      bookings.ticketCode(row.id),
+      ...(row.participants ?? []).map((person) => person.name),
+    ]
+      .filter(Boolean)
+      .join(' ')
+  );
+}
+
+/** Lowercased with spacing and punctuation dropped, so typing is forgiving. */
+function fold(value: string): string {
+  // The serial is SHOWN as #1062, so #1062 is what gets typed. Every mark a
+  // number or a code is written with goes, and nothing else: letters are left
+  // alone in every script, because the names here are also Tamil and Arabic.
+  return value.toLowerCase().replace(/[\s\-_.()+#*&,;:'"!?/\\[\]{}]/g, '');
+}
+
+/**
+ * What the organiser typed, ready to compare.
+ *
+ * A leading zero is dropped from an all-digit search because a Saudi mobile
+ * is written 0538230355 by the person holding the phone and +966538230355
+ * by the form that stored it. Without this the commonest search of all -
+ * reading a number off a screen - finds nothing.
+ */
+function needle(query: string): string {
+  const folded = fold(query);
+  return /^\d+$/.test(folded) ? folded.replace(/^0+/, '') : folded;
+}
+
 export function BookingsSheet({
   event,
   visible,
@@ -108,6 +159,7 @@ export function BookingsSheet({
     { name: string; idNumber: string; permitNumber?: string }[]
   >([]);
   const [movingBus, setMovingBus] = useState<EventRegistration | null>(null);
+  const [search, setSearch] = useState('');
 
   const buses = bookings.busesOf(event?.registration);
   const asksPapers = Boolean(
@@ -279,6 +331,9 @@ export function BookingsSheet({
     }
   };
 
+  const query = needle(search);
+  const shown = query.length === 0 ? rows : rows.filter((row) => searchable(row).includes(query));
+
   const pending = rows.filter((r) => r.status === 'pending').length;
 
   return (
@@ -348,14 +403,44 @@ export function BookingsSheet({
           <Text style={styles.pendingBanner}>{t('event.pendingCount', { count: pending })}</Text>
         ) : null}
 
+        {/* Only once there is enough to lose something in. On a handful of
+            bookings a search box is another control to read past; at fifty
+            it is the only way to answer "did Nasleem pay?" without
+            scrolling. */}
+        {rows.length > 8 ? (
+          <TextField
+            value={search}
+            onChangeText={setSearch}
+            placeholder={t('event.searchBookings')}
+            icon="search-outline"
+            autoCapitalize="none"
+            containerStyle={{ marginBottom: spacing.sm }}
+          />
+        ) : null}
+
+        {/* Said plainly whenever the list is standing in for the whole. An
+            organiser who forgets a filter is running counts the wrong
+            total, and the exports below still cover everybody - which is
+            worth saying here rather than in a surprise. */}
+        {query.length > 0 ? (
+          <Text style={styles.searchCount}>
+            {t('event.searchShowing', { shown: shown.length, total: rows.length })}
+          </Text>
+        ) : null}
+
         {loading ? (
           <SkeletonList count={2} />
         ) : error ? (
           <Text style={styles.error}>{friendlyMessage(error, t)}</Text>
         ) : rows.length === 0 ? (
           <EmptyState icon="people-outline" title={t('event.noAttendees')} />
+        ) : shown.length === 0 ? (
+          /* A different message from an empty event: nothing MATCHED is not
+             nobody came, and an organiser shown "no attendees" over a full
+             list would reasonably think something had broken. */
+          <EmptyState icon="search-outline" title={t('event.searchNoMatch')} />
         ) : (
-          rows.map((row) => (
+          shown.map((row) => (
             <View key={row.id} style={styles.row}>
               <View style={styles.rowTop}>
                 <View style={{ flex: 1 }}>
@@ -906,6 +991,11 @@ const styles = StyleSheet.create({
   rowTop: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm },
   name: { fontSize: fontSize.sm, fontWeight: fontWeight.semibold, color: colors.text },
   meta: { fontSize: fontSize.xs, color: colors.textMuted, marginTop: 1 },
+  searchCount: {
+    fontSize: fontSize.xs,
+    color: colors.textMuted,
+    marginBottom: spacing.sm,
+  },
   codeBox: {
     backgroundColor: colors.surfaceMuted,
     borderRadius: radius.sm,
