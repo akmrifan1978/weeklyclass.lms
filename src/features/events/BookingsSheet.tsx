@@ -14,6 +14,7 @@ import { whatsappGroupLink } from '@/utils/validation';
 import * as bookings from '@/services/eventRegistrationService';
 import * as calendar from '@/services/calendarService';
 import { BookingSheet, type PartyMember } from './BookingSheet';
+import { DoorScanner } from './DoorScanner';
 import type { AgeGroup, CalendarEvent, EventRegistration, Gender } from '@/types';
 import {
   Button,
@@ -179,6 +180,7 @@ export function BookingsSheet({
    * from `null` - a link deliberately removed.
    */
   const [savedLink, setSavedLink] = useState<string | null | undefined>(undefined);
+  const [scanning, setScanning] = useState(false);
 
   const buses = bookings.busesOf(event?.registration);
   /*
@@ -398,6 +400,15 @@ export function BookingsSheet({
   const shown = query.length === 0 ? rows : rows.filter((row) => searchable(row).includes(query));
 
   const pending = rows.filter((r) => r.status === 'pending').length;
+  /** Places held by a booking that was approved — what the door expects. */
+  const expected = rows.reduce(
+    (total, row) =>
+      row.status === 'confirmed' || row.status === 'awaitingPayment'
+        ? total + (Number(row.seats) || 0)
+        : total,
+    0
+  );
+  const inside = bookings.arrivedCount(rows);
 
   return (
     <>
@@ -406,8 +417,21 @@ export function BookingsSheet({
           <Text style={styles.headerTitle} numberOfLines={2}>
             {event?.title}
           </Text>
-          {/* First among the actions because it is the only one that ADDS
-              anything; the rest take the list away to a file. */}
+          {/* The door, first, because on the one night this screen is
+              busiest it is the only button anybody presses. Offered to
+              everybody who can open this sheet: the rules already say
+              that is somebody who works the door. */}
+          {rows.length > 0 ? (
+            <Button
+              label={t('event.scanDoor')}
+              icon="scan-outline"
+              size="sm"
+              onPress={() => setScanning(true)}
+            />
+          ) : null}
+          {/* The other action that ADDS rather than exporting: somebody
+              at the door with no account. The rest take the list away to
+              a file. */}
           {isAdmin ? (
             <Button
               label={t('event.addVisitor')}
@@ -493,6 +517,15 @@ export function BookingsSheet({
           <Text style={styles.pendingBanner}>{t('event.pendingCount', { count: pending })}</Text>
         ) : null}
 
+        {/* Only once somebody has actually walked in. Before the night
+            this is a line reading nought of two hundred, which is not a
+            fact anybody needs on the screen where bookings are approved. */}
+        {inside > 0 ? (
+          <Text style={styles.arrivedBanner}>
+            {t('event.arrivedOf', { arrived: inside, expected })}
+          </Text>
+        ) : null}
+
         {/* Only once there is enough to lose something in. On a handful of
             bookings a search box is another control to read past; at fifty
             it is the only way to answer "did Nasleem pay?" without
@@ -568,6 +601,18 @@ export function BookingsSheet({
                     they typed, so it needs no label and no translating. Shown
                     only on an event that runs coaches. */}
                 {row.bus ? <Chip label={row.bus} tone="success" /> : null}
+                {/* Who is actually in the room. Carries the number that
+                    came rather than a tick, because a family of five who
+                    arrived as three is the whole reason this is counted
+                    separately from the booking. */}
+                {row.arrivedAt ? (
+                  <Chip
+                    label={t('event.arrivedChip', {
+                      count: Number(row.arrivedSeats) || Number(row.seats) || 0,
+                    })}
+                    tone="success"
+                  />
+                ) : null}
                 {/* Said on the row, because a free place that leaves no mark is
                     indistinguishable from an unpaid one - and an organiser going
                     down this list chasing money must not chase a guest. */}
@@ -698,6 +743,43 @@ export function BookingsSheet({
                       accepted is a refund decision, and this asks about no
                       refunds: Mark unpaid first, or cancel and refund.
                     */}
+                    {/* The door by hand, for the ticket the camera will
+                        not read and the phone that has no camera at all.
+                        The search box above finds a booking by its ticket
+                        code, so the two together are a working door with
+                        nothing scanned. */}
+                    {(row.status === 'confirmed' || row.status === 'awaitingPayment') &&
+                    !row.arrivedAt ? (
+                      <Button
+                        label={t('event.markArrived')}
+                        icon="log-in-outline"
+                        size="sm"
+                        variant="outline"
+                        loading={busyId === row.id}
+                        onPress={() =>
+                          void run(row, async () => {
+                            await bookings.markArrived(row, user!);
+                            toast.success(t('event.arrivedSaved', { name: row.userName }));
+                          })
+                        }
+                      />
+                    ) : null}
+
+                    {row.arrivedAt ? (
+                      <Button
+                        label={t('event.undoArrival')}
+                        icon="arrow-undo-outline"
+                        size="sm"
+                        variant="ghost"
+                        onPress={() =>
+                          void run(row, async () => {
+                            await bookings.undoArrival(row, user!);
+                            toast.success(t('event.arrivalUndone'));
+                          })
+                        }
+                      />
+                    ) : null}
+
                     {(row.status === 'confirmed' || row.status === 'awaitingPayment') &&
                     !row.paid &&
                     bookings.netReceivedOn(row) === 0 ? (
@@ -808,6 +890,24 @@ export function BookingsSheet({
           ))
         )}
       </FormSheet>
+
+      <DoorScanner
+        event={event}
+        rows={rows}
+        visible={scanning}
+        onClose={() => setScanning(false)}
+        onArrived={async (row, seats) => {
+          if (!user) throw new Error(t('errors.generic'));
+          try {
+            await bookings.markArrived(row, user, seats);
+          } catch (err) {
+            // Translated here rather than in the scanner, which has no
+            // business knowing what an AppError is.
+            throw new Error(friendlyMessage(err, t));
+          }
+          await reload();
+        }}
+      />
 
       <FormSheet
         visible={Boolean(rejecting)}
@@ -1232,6 +1332,16 @@ const styles = StyleSheet.create({
   pendingBanner: {
     backgroundColor: colors.warningSoft,
     color: colors.warning,
+    fontSize: fontSize.xs,
+    fontWeight: fontWeight.semibold,
+    borderRadius: radius.sm,
+    paddingHorizontal: spacing.sm,
+    paddingVertical: 6,
+    marginBottom: spacing.md,
+  },
+  arrivedBanner: {
+    backgroundColor: colors.successSoft,
+    color: colors.success,
     fontSize: fontSize.xs,
     fontWeight: fontWeight.semibold,
     borderRadius: radius.sm,
