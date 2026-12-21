@@ -111,10 +111,16 @@ export function EventsScreen({
     // same collection and has no business on a page about tickets.
     const events = [...soon.items, ...gone.items].filter((event) => Boolean(event.registration));
 
+    // Visitors an admin signed in carry that admin's userId - the one invariant
+    // the security rules lean on - so they come back from this query too. They
+    // are not the organiser's own tickets and must not bury them: filtered here
+    // rather than in the query, because a `walkIn != true` filter would need a
+    // composite index and would also drop every booking written before the
+    // field existed.
     const mine = user
       ? await bookings
           .listRegistrations({ userId: user.uid, pageSize: 100 })
-          .then((p) => p.items)
+          .then((p) => p.items.filter((row) => row.walkIn !== true))
           .catch(() => [] as EventRegistration[])
       : [];
 

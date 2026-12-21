@@ -799,6 +799,15 @@ export interface EventRegistration extends BaseDoc {
    */
   bus?: string | null;
   /**
+   * A visitor an admin put on the list, who never booked and pays nothing.
+   *
+   * The booking carries the admin's `userId` so that one invariant holds
+   * everywhere: a booking's userId is the account that wrote it. This flag is
+   * what says the place is not theirs - the personal bookings list filters on
+   * it, and the security rules read it to allow the write at all.
+   */
+  walkIn?: boolean;
+  /**
    * The code that admitted this party free, and what it would have cost.
    *
    * Both recorded, because a booking owing nothing on a paid event is either

@@ -1,4 +1,4 @@
-import { deleteDoc, doc, runTransaction, serverTimestamp } from 'firebase/firestore';
+import { collection, deleteDoc, doc, runTransaction, serverTimestamp } from 'firebase/firestore';
 
 import { db } from '@/firebase/config';
 import { COLLECTIONS, PUBLIC_SITE_URL } from '@/constants/app';
@@ -596,6 +596,158 @@ export async function book(
       collection: COLLECTIONS.eventRegistrations,
       documentId: registrationId,
       summary: `${user.fullName} booked ${named.length} place(s) for "${event.title}"`,
+    })
+    .catch(() => undefined);
+
+  return registrationId;
+}
+
+/**
+ * Puts a visitor on the list who never booked - somebody at the door, or a
+ * guest the centre invited - with no account and nothing to pay.
+ *
+ * SEPARATE FROM book() rather than a flag on it, because almost every
+ * assumption book() rests on is untrue here. There is no signed-in person to
+ * take a name from, no price to apply, no approval to wait for, and no
+ * promo code to honour. Threading four conditionals through the booking path
+ * would put the riskiest branch - the one that admits somebody free - inside
+ * the function every ordinary booking also runs through.
+ *
+ * THE ID IS RANDOM, which is the one place this deliberately gives something
+ * up. An ordinary booking derives its id from the event and the person, so a
+ * double tap writes the same document twice instead of taking two seats. A
+ * visitor has no account to derive anything from, and deriving it from their
+ * name or number would collide for the husband and wife who share a phone -
+ * a real case here, and a worse failure than the one it would prevent. The
+ * screen guards the double tap instead.
+ *
+ * The booking carries the ADMIN's userId, which keeps one invariant true
+ * across every branch of the security rules: a booking's userId is the
+ * account that wrote it. `walkIn` is what marks it as somebody else's place,
+ * and the personal bookings list filters on it so an organiser's own tickets
+ * are not buried under thirty guests they signed in.
+ */
+export async function addWalkIn(
+  event: CalendarEvent,
+  party: {
+    name: string;
+    gender: EventParticipant['gender'];
+    ageGroup: AgeGroup;
+    idNumber?: string;
+    permitNumber?: string;
+  }[],
+  mobile: string | null,
+  admin: AppUser,
+  reference?: string | null
+): Promise<string> {
+  const named = party.filter((p) => p.name.trim().length > 0);
+  if (named.length < 1) throw new AppError('event.seatsRequired', 'invalid-argument');
+  const seats = named.length;
+
+  const registration = event.registration;
+  if (!registration) throw new AppError('event.registrationClosed', 'failed-precondition');
+
+  // A CLOSED event still takes a visitor. Registration closing is a message
+  // to the public, not to the organiser standing at the door with somebody in
+  // front of them - and closing it is exactly when walk-ins start arriving.
+
+  const registrationId = doc(collection(db, COLLECTIONS.eventRegistrations)).id;
+  const eventRef = doc(db, COLLECTIONS.calendarEvents, event.id);
+  const bookingRef = doc(db, COLLECTIONS.eventRegistrations, registrationId);
+
+  await runTransaction(db, async (tx) => {
+    const fresh = await tx.get(eventRef);
+    if (!fresh.exists()) throw new AppError('errors.notFound', 'not-found');
+
+    const current = fresh.data() as CalendarEvent;
+    const taken = current.registeredCount ?? 0;
+    const capacity = current.registration?.capacity ?? null;
+
+    // Checked here AND in the rules. An admin may be the authority on who
+    // comes in, but a count that quietly passes its own capacity makes every
+    // other reader's "places left" a lie - including the public page still
+    // taking bookings. Raising the capacity is the honest way through, and it
+    // takes one field.
+    if (capacity != null && taken + seats > capacity) {
+      throw new AppError('event.notEnoughSeats', 'failed-precondition');
+    }
+
+    const settings = current.registration!;
+    // Priced at nothing, and SAID to be nothing on every line. The attendee
+    // sheet prints per person, and a row showing 30 SAR under a booking that
+    // owes nothing is a contradiction somebody has to settle at the door.
+    const participants: EventParticipant[] = named.map((p) => ({
+      name: p.name.trim(),
+      gender: p.gender,
+      ageGroup: p.ageGroup,
+      price: 0,
+    }));
+
+    const serial = (current.registrationSerial ?? SERIAL_BASE) + 1;
+    const bus = allocateBus(settings, current.busLoad, seats);
+    const idEntries = travelPapers(settings, named);
+
+    tx.set(bookingRef, {
+      eventId: event.id,
+      eventTitle: event.title,
+      userId: admin.uid,
+      userName: named[0].name.trim(),
+      userMobile: mobile?.trim() || null,
+      userEmail: null,
+      participants,
+      seats,
+      amount: 0,
+      currency: settings.currency ?? '',
+      reference: reference?.trim() || null,
+      serial,
+      bus,
+      promoCode: null,
+      promoWaived: 0,
+      // Marks the place as somebody else's, and is what the rules read to
+      // allow an admin to write a booking that is not their own.
+      walkIn: true,
+      // Confirmed outright. The organiser is looking at them.
+      status: 'confirmed',
+      paid: false,
+      confirmationEmailedAt: null,
+      deleted: false,
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+      createdBy: admin.uid,
+    });
+
+    tx.update(eventRef, {
+      registrationSerial: serial,
+      registeredCount: taken + seats,
+      ...(bus ? { busLoad: occupyBus(current.busLoad, bus, seats) } : {}),
+    });
+
+    if (idEntries.length > 0) {
+      tx.set(doc(db, COLLECTIONS.bookingIdNumbers, registrationId), {
+        registrationId,
+        eventId: event.id,
+        userId: admin.uid,
+        entries: idEntries,
+        deleted: false,
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+        createdBy: admin.uid,
+      });
+    }
+  });
+
+  forgetBookings();
+  await refreshPublicTicket(registrationId);
+
+  await audit
+    .log({
+      actor: admin,
+      action: 'CREATE',
+      collection: COLLECTIONS.eventRegistrations,
+      documentId: registrationId,
+      summary:
+        `${admin.fullName} added visitor ${named[0].name.trim()} ` +
+        `(${seats} place(s), free) to "${event.title}"`,
     })
     .catch(() => undefined);
 
