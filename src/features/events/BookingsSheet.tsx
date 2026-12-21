@@ -1,5 +1,5 @@
 import React, { useCallback, useState } from 'react';
-import { StyleSheet, Text, View } from 'react-native';
+import { Linking, StyleSheet, Text, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { useTranslation } from 'react-i18next';
 
@@ -9,7 +9,10 @@ import { useAsync } from '@/hooks/useAsync';
 import { colors, fontSize, fontWeight, radius, spacing } from '@/constants/theme';
 import { friendlyMessage } from '@/utils/errors';
 import { printDocument, saveTextFile, safeFilename } from '@/utils/download';
+import { toE164 } from '@/utils/phone';
+import { whatsappGroupLink } from '@/utils/validation';
 import * as bookings from '@/services/eventRegistrationService';
+import * as calendar from '@/services/calendarService';
 import { BookingSheet, type PartyMember } from './BookingSheet';
 import type { AgeGroup, CalendarEvent, EventRegistration, Gender } from '@/types';
 import {
@@ -133,7 +136,7 @@ export function BookingsSheet({
 }) {
   const { t } = useTranslation();
   const toast = useToast();
-  const { user, isAdmin } = useAuth();
+  const { user, isAdmin, can } = useAuth();
 
   const [busyId, setBusyId] = useState<string | null>(null);
   const [confirmCancel, setConfirmCancel] = useState<EventRegistration | null>(null);
@@ -162,11 +165,68 @@ export function BookingsSheet({
   const [search, setSearch] = useState('');
   const [addingVisitor, setAddingVisitor] = useState(false);
   const [savingVisitor, setSavingVisitor] = useState(false);
+  const [editingLink, setEditingLink] = useState(false);
+  const [linkDraft, setLinkDraft] = useState('');
+  const [savingLink, setSavingLink] = useState(false);
+  /**
+   * The link as this sheet last saved it, overriding the event it was handed.
+   *
+   * The event is a snapshot the screen behind us is holding; reloading the
+   * list behind does not replace the object passed in here. Without this, an
+   * organiser who pasted the link would press Send and be asked for it again.
+   * `undefined` means nothing has been saved from here, which is different
+   * from `null` - a link deliberately removed.
+   */
+  const [savedLink, setSavedLink] = useState<string | null | undefined>(undefined);
 
   const buses = bookings.busesOf(event?.registration);
+  /*
+   * Changing the event itself - which the link is part of - is the calendar
+   * permission, not the bookings one. Somebody trusted with the door list is
+   * not thereby trusted to redirect every attendee to another group, and the
+   * database says the same thing: calendarEvents takes MANAGE_CALENDAR.
+   */
+  const mayEditEvent = can('MANAGE_CALENDAR');
+  const groupLink = savedLink !== undefined ? savedLink : (event?.registration?.whatsappLink ?? null);
   const asksPapers = Boolean(
     event?.registration?.participantIdLabel || event?.registration?.participantPermitLabel
   );
+
+  /**
+   * Hands one booking the group link, as a WhatsApp message to their number.
+   *
+   * It opens WhatsApp with the message written and the chat already chosen;
+   * the organiser reads it and presses send. Deliberately not sent from here:
+   * no automatic message goes out in somebody's name, and the one line that
+   * needs changing - a word to a family, a different greeting - is changed
+   * while it is still a draft.
+   *
+   * With no number on the booking the chat is left unchosen rather than the
+   * button taken away: a walk-in added at the door has no number stored, and
+   * WhatsApp asking who to send it to is a question the organiser standing
+   * there can answer.
+   */
+  const sendGroupLink = (row: EventRegistration, link: string): void => {
+    const text = [
+      row.userName,
+      '',
+      row.eventTitle || event?.title || '',
+      event ? [event.date, event.startTime].filter(Boolean).join('  ') : null,
+      event && (event.venue || event.location)
+        ? [event.venue, event.location].filter(Boolean).join(', ')
+        : null,
+      '',
+      t('event.whatsappInvite'),
+      link,
+    ]
+      .filter((line) => line !== null && line !== undefined && line !== '')
+      .join('\n');
+
+    const number = toE164(row.userMobile).replace('+', '');
+    Linking.openURL(
+      `https://wa.me/${number}?text=${encodeURIComponent(text)}`
+    ).catch(() => undefined);
+  };
 
   /** Opens the edit form, with this booking's numbers already in it. */
   const openEdit = async (row: EventRegistration): Promise<void> => {
@@ -353,6 +413,23 @@ export function BookingsSheet({
               icon="person-add-outline"
               size="sm"
               onPress={() => setAddingVisitor(true)}
+            />
+          ) : null}
+          {/* The link itself, kept where the people who need it are. It can
+              still be set on the event form, which is where it lives; this is
+              for the organiser who finds out it is missing while standing in
+              front of the list, and for the one whose group has been remade
+              and whose invite now opens a group nobody is in. */}
+          {mayEditEvent && event?.registration ? (
+            <Button
+              label={t('event.whatsappGroup')}
+              icon="logo-whatsapp"
+              size="sm"
+              variant="outline"
+              onPress={() => {
+                setLinkDraft(groupLink ?? '');
+                setEditingLink(true);
+              }}
             />
           ) : null}
           <Button
@@ -605,6 +682,38 @@ export function BookingsSheet({
                         }}
                       />
                     ) : null}
+                    {/* The group link, to this booking's own number.
+                        Offered on a place that is actually held - a pending
+                        request has been promised nothing, and a cancelled one
+                        has been told the opposite, so neither belongs in the
+                        group yet. Before Cancel rather than after Delete,
+                        where the empty space is: a button that opens WhatsApp
+                        should not share an edge with one that removes a
+                        booking. */}
+                    {row.status === 'confirmed' || row.status === 'awaitingPayment' ? (
+                      <Button
+                        label={t('event.sendGroupLink')}
+                        icon="logo-whatsapp"
+                        size="sm"
+                        variant="outline"
+                        onPress={() => {
+                          if (groupLink) {
+                            sendGroupLink(row, groupLink);
+                          } else if (mayEditEvent) {
+                            /* Nothing to send yet. Rather than refuse, this
+                               asks for the link - the organiser pressed the
+                               button because they have a group in mind. It
+                               does not then send: saving goes to the server
+                               first, and a browser blocks a new window opened
+                               after the wait. The row is ready on return. */
+                            setLinkDraft('');
+                            setEditingLink(true);
+                          } else {
+                            toast.show(t('event.whatsappNoLink'), 'info');
+                          }
+                        }}
+                      />
+                    ) : null}
                     <Button
                       label={t('event.cancelBooking')}
                       icon="close-circle-outline"
@@ -694,6 +803,63 @@ export function BookingsSheet({
           onChangeText={setRejectReason}
           multiline
           hint={t('event.rejectReasonHint')}
+          containerStyle={{ marginBottom: 0 }}
+        />
+      </FormSheet>
+
+      {/*
+        The event's WhatsApp group link, changed from here.
+
+        One field, saved on its own rather than through the event form: the
+        form asks about the date, the price, the capacity and the buses, and
+        an organiser who only wants to paste a new invite should not have to
+        walk past all of it - nor risk saving a stale copy of any of it.
+
+        Emptying the box is allowed and removes the link. A group that has
+        been remade leaves an invite that opens nothing, and a dead link is
+        worse than no link: it is a question every attendee asks once.
+      */}
+      <FormSheet
+        visible={editingLink}
+        title={t('event.whatsappGroup')}
+        onClose={() => setEditingLink(false)}
+        submitLabel={t('common.save')}
+        submitting={savingLink}
+        submitDisabled={whatsappGroupLink(linkDraft).invalid}
+        onSubmit={async () => {
+          if (!event || !user) return;
+          const parsed = whatsappGroupLink(linkDraft);
+          if (parsed.invalid) return;
+          setSavingLink(true);
+          try {
+            await calendar.setWhatsappLink(event, parsed.link, user);
+            setSavedLink(parsed.link);
+            toast.success(
+              t(parsed.link ? 'event.whatsappLinkSaved' : 'event.whatsappLinkRemoved')
+            );
+            setEditingLink(false);
+            // The ticket shows a Join button off this link, so the screen
+            // behind should stop describing the event by the old one.
+            onChanged();
+          } catch (err) {
+            toast.error(friendlyMessage(err, t));
+          } finally {
+            setSavingLink(false);
+          }
+        }}
+      >
+        <TextField
+          label={t('event.whatsappLink')}
+          value={linkDraft}
+          onChangeText={setLinkDraft}
+          icon="logo-whatsapp"
+          autoCapitalize="none"
+          keyboardType="url"
+          placeholder="https://chat.whatsapp.com/..."
+          hint={t('event.whatsappLinkHint')}
+          error={
+            whatsappGroupLink(linkDraft).invalid ? t('event.whatsappLinkInvalid') : undefined
+          }
           containerStyle={{ marginBottom: 0 }}
         />
       </FormSheet>

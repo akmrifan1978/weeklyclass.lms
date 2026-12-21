@@ -432,6 +432,44 @@ export async function setStatementVisible(
   });
 }
 
+/**
+ * The event's WhatsApp group link, changed on its own.
+ *
+ * Narrow for the same reason `setStatementVisible` is narrow: the full save
+ * takes a whole form and would quietly rewrite everything the form knows
+ * about. This is one field, from wherever the organiser happens to notice it
+ * is missing - which in practice is the bookings list, standing in front of
+ * somebody whose number is right there.
+ *
+ * The existing `registration` map is spread because Firestore replaces a map
+ * wholesale rather than merging into it: writing `{ whatsappLink }` alone
+ * would take the price, the capacity and the buses with it.
+ *
+ * `null` removes the link, which must stay possible - a group that has been
+ * remade leaves an invite that opens a group nobody is in, and a dead link is
+ * worse than none.
+ */
+export async function setWhatsappLink(
+  event: CalendarEvent,
+  link: string | null,
+  actor: AppUser
+): Promise<void> {
+  // Same guard, same reason: the presence of a `registration` map is what
+  // marks an event as ticketed, so one must not be invented to hold a link.
+  if (!event.registration) throw new Error('This event does not take bookings.');
+
+  await updateDocById<CalendarEvent>(COLLECTIONS.calendarEvents, event.id, {
+    registration: { ...event.registration, whatsappLink: link },
+  });
+  void audit.log({
+    actor,
+    action: 'UPDATE',
+    collection: COLLECTIONS.calendarEvents,
+    documentId: event.id,
+    summary: `${link ? 'Set' : 'Removed'} the WhatsApp group link for "${event.title}"`,
+  });
+}
+
 export async function deleteEvent(id: string, actor: AppUser): Promise<void> {
   const before = await getEvent(id);
   await softDelete(COLLECTIONS.calendarEvents, id, actor.uid);
