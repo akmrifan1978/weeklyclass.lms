@@ -2583,6 +2583,8 @@ interface ManifestPerson {
   iqama: string;
   gender: string;
   nusuk: string;
+  /** Where this person is from, as the account that booked them registered it. */
+  nationality: string;
   /**
    * The seats this PARTY chose, on the party's first line only.
    *
@@ -2604,7 +2606,19 @@ function manifestModel(
   event?: CalendarEvent | null,
   idNumbers?: IdNumberIndex,
   /** Seats chosen across the trip, keyed by booking. Absent before any were. */
-  seatsByBooking?: Record<string, number[]>
+  seatsByBooking?: Record<string, number[]>,
+  /**
+   * Where each booking's people are from, keyed by booking.
+   *
+   * THE BOOKER'S COUNTRY, APPLIED TO THEIR WHOLE PARTY, and that is an
+   * assumption rather than a fact: a family registers on one account, and the
+   * account holds one country. It is right for most parties here and wrong for
+   * a mixed marriage, which is not rare. The column is filled because an empty
+   * one helps nobody at a checkpoint and a wrong one is correctable by hand;
+   * the proper answer is a nationality per traveller, collected where the ID
+   * numbers already are.
+   */
+  nationalityByBooking?: Record<string, string>
 ): {
   coaches: ManifestCoach[];
   title: string;
@@ -2665,6 +2679,7 @@ function manifestModel(
         // ever collected.
         nusuk:
           papersFor(idNumbers, row.id, person.name).permitNumber || (row.reference ?? ''),
+        nationality: nationalityByBooking?.[row.id] ?? '',
       });
     }
   }
@@ -2784,9 +2799,10 @@ export function toBusManifest(
   event?: CalendarEvent | null,
   idNumbers?: IdNumberIndex,
   seatsByBooking?: Record<string, number[]>,
-  lang: ManifestLang = 'both'
+  lang: ManifestLang = 'both',
+  nationalityByBooking?: Record<string, string>
 ): string {
-  const model = manifestModel(rows, event, idNumbers, seatsByBooking);
+  const model = manifestModel(rows, event, idNumbers, seatsByBooking, nationalityByBooking);
   const NAVY = '#1F5C8B';
   const LINE = '#B8C9D9';
   const headings = manifestColumns(lang);
@@ -2845,7 +2861,7 @@ export function toBusManifest(
           cell(person.name) +
           cell(person.iqama, `${text}text-align:center;`) +
           cell(person.gender, 'text-align:center;') +
-          cell('') +
+          cell(person.nationality, 'text-align:center;') +
           cell(person.nusuk, `${text}text-align:center;`) +
           cell(person.seats, 'text-align:center;font-weight:bold;') +
           '</tr>'
@@ -2890,9 +2906,10 @@ export function toPrintableManifest(
   event?: CalendarEvent | null,
   idNumbers?: IdNumberIndex,
   seatsByBooking?: Record<string, number[]>,
-  lang: ManifestLang = 'both'
+  lang: ManifestLang = 'both',
+  nationalityByBooking?: Record<string, string>
 ): string {
-  const model = manifestModel(rows, event, idNumbers, seatsByBooking);
+  const model = manifestModel(rows, event, idNumbers, seatsByBooking, nationalityByBooking);
   const headings = manifestColumns(lang);
 
   const sheet = (coach: ManifestCoach, last: boolean): string =>
@@ -2924,7 +2941,7 @@ export function toPrintableManifest(
           `<td>${esc(person.name)}</td>` +
           `<td class="tel">${esc(person.iqama)}</td>` +
           `<td class="c">${esc(person.gender)}</td>` +
-          '<td></td>' +
+          `<td class="c">${esc(person.nationality)}</td>` +
           `<td class="tel">${esc(person.nusuk)}</td>` +
           `<td class="c">${esc(person.seats)}</td>` +
           '</tr>'

@@ -13,6 +13,8 @@ import { toE164 } from '@/utils/phone';
 import { whatsappGroupLink } from '@/utils/validation';
 import * as bookings from '@/services/eventRegistrationService';
 import * as seating from '@/services/busSeatService';
+import { getUser } from '@/services/userService';
+import { DIAL_COUNTRIES } from '@/utils/phone';
 import * as calendar from '@/services/calendarService';
 import { BookingSheet, type PartyMember } from './BookingSheet';
 import { DoorScanner } from './DoorScanner';
@@ -197,6 +199,8 @@ export function BookingsSheet({
   const [scanning, setScanning] = useState(false);
   /** The organiser's coach plan, where seats are moved and held back. */
   const [seatPlan, setSeatPlan] = useState(false);
+  /** The manifest export sheet: which language, then which format. */
+  const [manifestSheet, setManifestSheet] = useState(false);
 
   const buses = bookings.busesOf(event?.registration);
   /*
@@ -398,6 +402,33 @@ export function BookingsSheet({
     }
     try {
       const index = await loadIdNumbers();
+
+      /*
+       * Where each party is from, taken from the account that booked them.
+       *
+       * One read per DISTINCT booker rather than per booking, and the whole
+       * lot in parallel. A failure on any one is swallowed to a blank: a
+       * manifest missing one nationality is still the document that gets the
+       * coach away, and refusing to produce it over a profile nobody filled
+       * in would be the worse trade.
+       */
+      const nationalityByBooking: Record<string, string> = {};
+      const byUser = new Map<string, string>();
+      const uids = [...new Set(reportRows.map((row) => row.userId).filter(Boolean))];
+      await Promise.all(
+        uids.map(async (uid) => {
+          const account = await getUser(uid).catch(() => null);
+          const iso = (account?.country ?? '').toUpperCase();
+          if (!iso) return;
+          // The code as registered - LK, IN, SA - written out. A manifest
+          // handed to an agent saying "LK" is one more thing to look up.
+          byUser.set(uid, DIAL_COUNTRIES.find((c) => c.iso === iso)?.name ?? iso);
+        })
+      );
+      for (const row of reportRows) {
+        const name = byUser.get(row.userId);
+        if (name) nationalityByBooking[row.id] = name;
+      }
       /*
        * The seats, in one query for the whole trip rather than one per coach.
        * A manifest is the document seats exist FOR - the point of choosing
@@ -418,13 +449,27 @@ export function BookingsSheet({
       if (onPaper) {
         await printDocument(
           safeFilename(`${event?.title ?? 'event'}-manifest`, 'html'),
-          bookings.toPrintableManifest(reportRows, event, index, seatsByBooking, manifestLang)
+          bookings.toPrintableManifest(
+            reportRows,
+            event,
+            index,
+            seatsByBooking,
+            manifestLang,
+            nationalityByBooking
+          )
         );
         return;
       }
       await saveTextFile(
         safeFilename(`${event?.title ?? 'event'}-manifest`, 'xls'),
-        bookings.toBusManifest(reportRows, event, index, seatsByBooking, manifestLang),
+        bookings.toBusManifest(
+          reportRows,
+          event,
+          index,
+          seatsByBooking,
+          manifestLang,
+          nationalityByBooking
+        ),
         'application/vnd.ms-excel;charset=utf-8;'
       );
       toast.success(t('event.exported', { count: reportRows.length }));
@@ -567,24 +612,21 @@ export function BookingsSheet({
                 vehicles nobody is travelling on. */}
             {buses.length > 0 ? (
               <>
+                {/* ONE button, opening a sheet that asks the two questions a
+                    manifest has: which language, and which format.
+
+                    It was two buttons with a language chooser beside them,
+                    and the chooser was lost - three unlabelled chips in a row
+                    of ten buttons, which an organiser reasonably printed
+                    straight past, then found the sheet still bilingual. An
+                    option nobody sees is not an option. */}
                 <Button
                   label={t('event.manifest')}
                   icon="bus-outline"
                   size="sm"
                   variant="outline"
-                  onPress={() => void exportManifest(false)}
+                  onPress={() => setManifestSheet(true)}
                 />
-                <Button
-                  label={t('event.manifestPdf')}
-                  icon="document-text-outline"
-                  size="sm"
-                  variant="outline"
-                  onPress={() => void exportManifest(true)}
-                />
-                {/* Which language the two above print their headings in.
-                    Beside them rather than inside each, because it is one
-                    answer governing both and a chooser repeated on every
-                    export button is the same question asked twice. */}
                 {/* The plan itself, where a seat is moved or held back.
                     Beside the manifests because those are what it ends up
                     on: the sheet the driver is handed is this plan printed. */}
@@ -597,15 +639,6 @@ export function BookingsSheet({
                     onPress={() => setSeatPlan(true)}
                   />
                 ) : null}
-                <ChipGroup
-                  options={[
-                    { label: t('event.manifestLangBoth'), value: 'both' },
-                    { label: t('event.manifestLangEn'), value: 'en' },
-                    { label: '\u0627\u0644\u0639\u0631\u0628\u064a\u0629', value: 'ar' },
-                  ]}
-                  value={manifestLang}
-                  onChange={(value) => setManifestLang(value as bookings.ManifestLang)}
-                />
               </>
             ) : null}
             {/* Admin only, matching the rule the database enforces, and never
@@ -1015,6 +1048,47 @@ export function BookingsSheet({
             </View>
           ))
         )}
+      </FormSheet>
+
+      {/* The manifest, and the two questions it has. */}
+      <FormSheet
+        visible={manifestSheet}
+        title={t('event.manifest')}
+        onClose={() => setManifestSheet(false)}
+      >
+        <Text style={styles.manifestLabel}>{t('event.manifestLanguage')}</Text>
+        <ChipGroup
+          options={[
+            { label: t('event.manifestLangBoth'), value: 'both' },
+            { label: t('event.manifestLangEn'), value: 'en' },
+            { label: '\u0627\u0644\u0639\u0631\u0628\u064a\u0629', value: 'ar' },
+          ]}
+          value={manifestLang}
+          onChange={(value) => setManifestLang(value as bookings.ManifestLang)}
+        />
+        <Text style={styles.manifestHint}>{t('event.manifestLangNote')}</Text>
+
+        <Text style={styles.manifestLabel}>{t('event.manifestFormat')}</Text>
+        <Button
+          label={t('event.manifestAsExcel')}
+          icon="grid-outline"
+          size="sm"
+          variant="outline"
+          onPress={() => {
+            setManifestSheet(false);
+            void exportManifest(false);
+          }}
+        />
+        <Button
+          label={t('event.manifestAsPdf')}
+          icon="print-outline"
+          size="sm"
+          variant="outline"
+          onPress={() => {
+            setManifestSheet(false);
+            void exportManifest(true);
+          }}
+        />
       </FormSheet>
 
       <CoachSeatManager
@@ -1517,6 +1591,14 @@ const styles = StyleSheet.create({
     paddingVertical: 6,
     marginBottom: spacing.md,
   },
+  manifestLabel: {
+    fontSize: fontSize.sm,
+    fontWeight: fontWeight.semibold,
+    color: colors.text,
+    marginTop: spacing.md,
+    marginBottom: spacing.xs,
+  },
+  manifestHint: { fontSize: fontSize.xs, color: colors.textMuted, marginTop: spacing.xs },
   rejectRoom: {
     fontSize: fontSize.sm,
     color: colors.textMuted,
