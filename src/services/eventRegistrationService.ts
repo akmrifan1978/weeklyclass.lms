@@ -2540,6 +2540,43 @@ export type IdNumberIndex = Record<
 >;
 
 /**
+ * What the manifest would print NOTHING for, counted before it prints.
+ *
+ * Here rather than on the screen that shows it, because a count drawn up
+ * somewhere else drifts: it would match a name slightly differently, or forget
+ * that a booking with no participants still prints one line, and then warn
+ * about a hole the sheet does not have - or worse, miss one it does.
+ *
+ * Counted in LINES, the way the sheet is read, except the mobile and the
+ * seats, which belong to a booking: a family shares a phone number, and a
+ * block of seats is the party's rather than any one person's.
+ */
+export function manifestGaps(
+  rows: EventRegistration[],
+  idNumbers?: IdNumberIndex,
+  nationalityByBooking?: Record<string, string>,
+  seatsByBooking?: Record<string, number[]>
+): { mobile: number; iqama: number; nusuk: number; nationality: number; seat: number } {
+  const gaps = { mobile: 0, iqama: 0, nusuk: 0, nationality: 0, seat: 0 };
+  for (const row of forReports(rows)) {
+    const people = row.participants?.length
+      ? row.participants
+      : [{ name: row.userName, gender: 'male' as const, ageGroup: 'adult' as const, price: 0 }];
+    if (!String(row.userMobile ?? '').trim()) gaps.mobile += 1;
+    if (!(seatsByBooking?.[row.id] ?? []).length) gaps.seat += 1;
+    if (!(nationalityByBooking?.[row.id] ?? '').trim()) gaps.nationality += people.length;
+    for (const person of people) {
+      const papers = papersFor(idNumbers, row.id, person.name);
+      if (!papers.idNumber.trim()) gaps.iqama += 1;
+      // The permit falls back to the booking's reference on the sheet, so it
+      // is only a hole when there is no reference either.
+      if (!papers.permitNumber.trim() && !String(row.reference ?? '').trim()) gaps.nusuk += 1;
+    }
+  }
+  return gaps;
+}
+
+/**
  * One person's numbers, found by name rather than by position.
  *
  * By name because the numbers live in their own document: the two lists are
