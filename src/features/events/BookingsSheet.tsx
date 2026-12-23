@@ -14,7 +14,6 @@ import { whatsappGroupLink } from '@/utils/validation';
 import * as bookings from '@/services/eventRegistrationService';
 import * as seating from '@/services/busSeatService';
 import { getUser } from '@/services/userService';
-import { DIAL_COUNTRIES } from '@/utils/phone';
 import * as calendar from '@/services/calendarService';
 import { BookingSheet, type PartyMember } from './BookingSheet';
 import { DoorScanner } from './DoorScanner';
@@ -406,6 +405,10 @@ export function BookingsSheet({
       /*
        * Where each party is from, taken from the account that booked them.
        *
+       * The ISO CODE goes over, not a country's name: which name - "Sri Lanka"
+       * or \u0633\u0631\u064a\u0644\u0627\u0646\u0643\u0627 - is the report's question, and answering it here
+       * would quietly fix the sheet's language before the organiser chose one.
+       *
        * One read per DISTINCT booker rather than per booking, and the whole
        * lot in parallel. A failure on any one is swallowed to a blank: a
        * manifest missing one nationality is still the document that gets the
@@ -419,15 +422,12 @@ export function BookingsSheet({
         uids.map(async (uid) => {
           const account = await getUser(uid).catch(() => null);
           const iso = (account?.country ?? '').toUpperCase();
-          if (!iso) return;
-          // The code as registered - LK, IN, SA - written out. A manifest
-          // handed to an agent saying "LK" is one more thing to look up.
-          byUser.set(uid, DIAL_COUNTRIES.find((c) => c.iso === iso)?.name ?? iso);
+          if (iso) byUser.set(uid, iso);
         })
       );
       for (const row of reportRows) {
-        const name = byUser.get(row.userId);
-        if (name) nationalityByBooking[row.id] = name;
+        const iso = byUser.get(row.userId);
+        if (iso) nationalityByBooking[row.id] = iso;
       }
       /*
        * The seats, in one query for the whole trip rather than one per coach.
