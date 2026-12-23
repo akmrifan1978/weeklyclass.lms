@@ -34,6 +34,16 @@ export const COLLECTIONS = {
    * no way for the two to drift apart.
    */
   bookingIdNumbers: 'bookingIdNumbers',
+  /**
+   * One coach seat, held by one booking.
+   *
+   * THE DOCUMENT ID IS THE SEAT - `<eventId>_<coach>_<seat>` - which is what
+   * makes two travellers unable to take seat 12 in the same second: the second
+   * create lands on a document that exists, and Firestore refuses it. No
+   * transaction, no map of taken seats to keep in step with anything, and no
+   * write that can reach a seat somebody else is holding.
+   */
+  eventBusSeats: 'eventBusSeats',
   /** One event's income and expenses. Never more than one event per row. */
   eventFinance: 'eventFinance',
   /**

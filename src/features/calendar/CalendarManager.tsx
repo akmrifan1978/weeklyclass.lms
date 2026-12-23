@@ -36,6 +36,7 @@ import type { Cursor } from '@/services/firestore';
 import { CrudScreen } from '@/features/CrudScreen';
 import { AdminRow } from '@/features/AdminRow';
 import {
+  Button,
   ChipGroup,
   DateField,
   Select,
@@ -635,8 +636,35 @@ export function CalendarManager({ classScope }: { classScope?: string[] }) {
                 onChangeText={(v) => set('capacity', v.replace(/[^0-9]/g, ''))}
                 keyboardType="number-pad"
                 icon="people-outline"
-                hint={t('event.capacityHint')}
+                hint={
+                  /*
+                    On a trip with coaches the capacity is not a free choice:
+                    the limit is what the coaches hold. The two silently
+                    disagreeing is how an event ends up refusing request 101
+                    while seventy-four seats sit empty - which is exactly where
+                    the Umrah package was, at a capacity of 100 against three
+                    58-seat coaches.
+
+                    Said rather than enforced. An organiser may genuinely mean
+                    to run a coach part-empty, and a form that overwrites the
+                    number they typed is worse than one that points at it.
+                  */
+                  busPlanOf(form).places > 0 &&
+                  Number(form.capacity) !== busPlanOf(form).places
+                    ? t('event.capacityVsCoaches', { places: busPlanOf(form).places })
+                    : t('event.capacityHint')
+                }
               />
+              {busPlanOf(form).places > 0 &&
+              Number(form.capacity) !== busPlanOf(form).places ? (
+                <Button
+                  label={t('event.capacityUseCoaches', { places: busPlanOf(form).places })}
+                  icon="bus-outline"
+                  size="sm"
+                  variant="outline"
+                  onPress={() => set('capacity', String(busPlanOf(form).places))}
+                />
+              ) : null}
               {/*
                 Contribution or free, said out loud.
 
