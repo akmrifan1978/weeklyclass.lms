@@ -1,5 +1,5 @@
 import React, { useCallback, useState } from 'react';
-import { Linking, StyleSheet, Text, View } from 'react-native';
+import { Linking, Pressable, StyleSheet, Text, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { useTranslation } from 'react-i18next';
 
@@ -142,6 +142,8 @@ export function BookingsSheet({
   const [busyId, setBusyId] = useState<string | null>(null);
   const [confirmCancel, setConfirmCancel] = useState<EventRegistration | null>(null);
   const [confirmUnapprove, setConfirmUnapprove] = useState<EventRegistration | null>(null);
+  /** Showing only the requests still waiting, rather than the whole list. */
+  const [waitingOnly, setWaitingOnly] = useState(false);
   const [rejecting, setRejecting] = useState<EventRegistration | null>(null);
   const [rejectReason, setRejectReason] = useState('');
   const [partPaying, setPartPaying] = useState<EventRegistration | null>(null);
@@ -401,9 +403,23 @@ export function BookingsSheet({
   };
 
   const query = needle(search);
-  const shown = query.length === 0 ? rows : rows.filter((row) => searchable(row).includes(query));
+  /*
+   * The waiting list, which is the SAME list filtered rather than a screen of
+   * its own. A second screen would have the organiser deciding on a request
+   * without the thing they decide against in front of them - who already
+   * holds a place, and how many places are left.
+   *
+   * Oldest first within it: a queue that reorders itself is not a queue, and
+   * the family who asked in October should not be behind the one who asked
+   * this morning.
+   */
+  const waiting = [...rows]
+    .filter((row) => row.status === 'pending')
+    .sort((a, b) => (a.serial ?? Number.MAX_SAFE_INTEGER) - (b.serial ?? Number.MAX_SAFE_INTEGER));
+  const base = waitingOnly ? waiting : rows;
+  const shown = query.length === 0 ? base : base.filter((row) => searchable(row).includes(query));
 
-  const pending = rows.filter((r) => r.status === 'pending').length;
+  const pending = waiting.length;
   /** Places held by a booking that was approved — what the door expects. */
   const expected = rows.reduce(
     (total, row) =>
@@ -413,6 +429,19 @@ export function BookingsSheet({
     0
   );
   const inside = bookings.arrivedCount(rows);
+
+  /**
+   * Places left, and what the queue wants.
+   *
+   * Both figures, because either alone misleads. "12 places free" invites an
+   * organiser to approve the next request without noticing it is a family of
+   * fourteen; "40 waiting" says nothing about whether any of them can be
+   * taken. An event with no capacity set has no first figure to give, and the
+   * line simply leaves it out rather than printing a limit nobody set.
+   */
+  const capacity = event?.registration?.capacity ?? null;
+  const placesFree = capacity == null ? null : Math.max(0, capacity - expected);
+  const placesWanted = waiting.reduce((total, row) => total + (Number(row.seats) || 0), 0);
 
   /**
    * What goes in a report: the approved bookings, and nothing else.
@@ -539,7 +568,19 @@ export function BookingsSheet({
         </View>
 
         {pending > 0 ? (
-          <Text style={styles.pendingBanner}>{t('event.pendingCount', { count: pending })}</Text>
+          <Pressable onPress={() => setWaitingOnly((on) => !on)}>
+            <Text style={styles.pendingBanner}>
+              {placesFree == null
+                ? t('event.waitingCount', { count: pending, seats: placesWanted })
+                : t('event.waitingCountWithRoom', {
+                    count: pending,
+                    seats: placesWanted,
+                    free: placesFree,
+                  })}
+              {'  '}
+              {t(waitingOnly ? 'event.showEveryone' : 'event.showWaitingOnly')}
+            </Text>
+          </Pressable>
         ) : null}
 
         {/* Only once somebody has actually walked in. Before the night
@@ -950,6 +991,39 @@ export function BookingsSheet({
           setRejecting(null);
         }}
       >
+        {/*
+          Where the places stand, in front of the person deciding.
+
+          The reason this is here and not only on the list behind: declining is
+          the one decision that cannot be softened later - the family is told no
+          - and an organiser should not have to remember whether there was room
+          while they are typing the sentence that says there was not.
+        */}
+        {placesFree != null ? (
+          <Text style={styles.rejectRoom}>
+            {t('event.placesFreeNow', {
+              free: placesFree,
+              asked: Number(rejecting?.seats) || 0,
+            })}
+          </Text>
+        ) : null}
+
+        {/*
+          The sentence an organiser sends most often, as one tap.
+
+          Typed out every time it would be typed differently every time, and
+          "full" is the reason behind nearly every decline on a trip that has
+          a coach-sized limit. It fills the box rather than sending on its own,
+          so it can still be added to - a date for the next trip, most often.
+        */}
+        <Button
+          label={t('event.rejectFullPreset')}
+          icon="people-outline"
+          size="sm"
+          variant="outline"
+          onPress={() => setRejectReason(t('event.rejectFullReason'))}
+        />
+
         <TextField
           label={t('event.rejectReason')}
           value={rejectReason}
@@ -1365,6 +1439,11 @@ const styles = StyleSheet.create({
     paddingHorizontal: spacing.sm,
     paddingVertical: 6,
     marginBottom: spacing.md,
+  },
+  rejectRoom: {
+    fontSize: fontSize.sm,
+    color: colors.textMuted,
+    marginBottom: spacing.sm,
   },
   arrivedBanner: {
     backgroundColor: colors.successSoft,

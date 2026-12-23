@@ -46,6 +46,7 @@ export async function loadDashboardStats(
     totalArticles,
     upcomingEvents,
     pendingRegistrations,
+    waitingRequests,
     notificationsSent,
   ] = await Promise.all([
     countWhere(COLLECTIONS.users, [['role', '==', 'student']]),
@@ -67,6 +68,12 @@ export async function loadDashboardStats(
     // counting it mid-morning disagrees with the calendar beside it.
     countWhere(COLLECTIONS.calendarEvents, [['startsAt', '>=', startOfToday()]]),
     countWhere(COLLECTIONS.users, [['status', '==', 'pending']]),
+    // Booking requests waiting for a decision, across every event. An
+    // aggregate count, so it is one read however long the queue is - the
+    // dashboard is the one place an organiser reliably looks, and a request
+    // nobody was told about is a family waiting on an answer that is not
+    // coming.
+    countWhere(COLLECTIONS.eventRegistrations, [['status', '==', 'pending']]),
     countWhere(COLLECTIONS.notifications, [['status', '==', 'sent']]),
   ]);
 
@@ -81,6 +88,7 @@ export async function loadDashboardStats(
     totalArticles,
     upcomingEvents,
     pendingRegistrations,
+    waitingRequests,
     notificationsSent,
   };
 

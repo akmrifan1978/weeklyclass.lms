@@ -16,6 +16,7 @@ import { EventCard } from './EventCard';
 import { BookingSheet, type PartyMember } from './BookingSheet';
 import { BookingsSheet } from './BookingsSheet';
 import { TicketSheet } from './TicketSheet';
+import { SeatPicker } from './SeatPicker';
 import {
   AppHeader,
   Button,
@@ -68,6 +69,8 @@ export function EventsScreen({
   const [booking, setBooking] = useState<CalendarEvent | null>(null);
   const [manage, setManage] = useState<CalendarEvent | null>(null);
   const [ticket, setTicket] = useState<EventRegistration | null>(null);
+  /** The booking whose coach plan is open, if any. */
+  const [seating, setSeating] = useState<EventRegistration | null>(null);
   const [confirmDelete, setConfirmDelete] = useState<CalendarEvent | null>(null);
   const [busy, setBusy] = useState(false);
   /** The event just booked, when its confirmation has to be read and closed. */
@@ -357,6 +360,24 @@ export function EventsScreen({
                             means the organiser has not decided yet, and saying
                             so plainly is better than a button that opens a
                             half-ticket. */}
+                        {/* The coach plan, for a party that has a coach to
+                            choose on. Beside the ticket rather than inside
+                            it: a booking awaiting a contribution has no
+                            ticket yet and still travels on a seat, and
+                            somebody who has not settled up is exactly who
+                            wants to know the front row is still free. */}
+                        {mine.bus &&
+                        (mine.status === 'confirmed' || mine.status === 'awaitingPayment') &&
+                        bookings.busSeatsOf(event.registration) > 0 ? (
+                          <Button
+                            label={t('event.chooseSeats')}
+                            icon="grid-outline"
+                            size="sm"
+                            variant="outline"
+                            onPress={() => setSeating(mine)}
+                          />
+                        ) : null}
+
                         {mine.status === 'confirmed' ? (
                         <Button
                           label={t('event.viewTicket')}
@@ -469,6 +490,16 @@ export function EventsScreen({
           event={data?.events.find((e) => e.id === ticket?.eventId) ?? null}
           visible={Boolean(ticket)}
           onClose={() => setTicket(null)}
+        />
+      </CrashBoundary>
+
+      <CrashBoundary where="seats">
+        <SeatPicker
+          event={data?.events.find((e) => e.id === seating?.eventId) ?? null}
+          registration={seating}
+          user={user}
+          visible={Boolean(seating)}
+          onClose={() => setSeating(null)}
         />
       </CrashBoundary>
 

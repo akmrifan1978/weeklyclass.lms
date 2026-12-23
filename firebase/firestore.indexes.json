@@ -1780,6 +1780,40 @@
           "order": "DESCENDING"
         }
       ]
+    },
+    {
+      "//": "eventBusSeats - coachSeats, the seat plan one traveller is looking at",
+      "collectionGroup": "eventBusSeats",
+      "queryScope": "COLLECTION",
+      "fields": [
+        {
+          "fieldPath": "deleted",
+          "order": "ASCENDING"
+        },
+        {
+          "fieldPath": "eventId",
+          "order": "ASCENDING"
+        },
+        {
+          "fieldPath": "bus",
+          "order": "ASCENDING"
+        }
+      ]
+    },
+    {
+      "//": "eventBusSeats - tripSeats, every seat on the trip for a manifest",
+      "collectionGroup": "eventBusSeats",
+      "queryScope": "COLLECTION",
+      "fields": [
+        {
+          "fieldPath": "deleted",
+          "order": "ASCENDING"
+        },
+        {
+          "fieldPath": "eventId",
+          "order": "ASCENDING"
+        }
+      ]
     }
   ],
   "fieldOverrides": []

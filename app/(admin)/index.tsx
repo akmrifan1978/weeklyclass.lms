@@ -178,6 +178,21 @@ export default function AdminDashboard() {
             accent={colors.warning}
             onPress={() => router.push('/(admin)/users')}
           />
+          {/*
+            Booking requests waiting on an answer, across every event.
+
+            On the dashboard because this is the one screen an organiser opens
+            without being asked to, and a request nobody is told about is a
+            family waiting on an answer that never comes. It leads to the
+            events screen, where the event's own list has a waiting filter.
+          */}
+          <StatCard
+            label={t('dashboard.waitingRequests')}
+            value={stats?.waitingRequests ?? 0}
+            icon="people-circle-outline"
+            accent={colors.warning}
+            onPress={() => router.push('/(admin)/events')}
+          />
           <StatCard
             label={t('dashboard.notificationsSent')}
             value={stats?.notificationsSent ?? 0}

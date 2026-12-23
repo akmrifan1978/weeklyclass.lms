@@ -825,12 +825,31 @@ service cloud.firestore {
       // registering is not an organiser. Same narrow shape, same honest limit
       // — the worst anyone can do by hand is skip some numbers, which leaves
       // gaps in a sequence that already expects them.
+      // `busLoad` belongs in that same list, and its absence was a real
+      // refusal rather than a theoretical one. The booking transaction moves a
+      // coach's load in the SAME write as the seat count - deliberately, so two
+      // families cannot both be given the last six places on Bus A - which
+      // means a write touching `busLoad` was a write touching a key this rule
+      // did not permit, and the whole update was denied. Everyone holding
+      // MANAGE_CALENDAR was unaffected, so it would have surfaced first as a
+      // door helper who could approve every booking on the gathering and none
+      // on the Umrah, with nothing on screen saying why.
+      //
+      // Narrowed the same honest way as the others: a map, and nothing else is
+      // claimed about it. Its values cannot be checked against the coach's size
+      // here - the size lives in a nested map and the arithmetic belongs to the
+      // booking transaction - so the worst anybody can do by hand is make a
+      // coach look fuller or emptier than it is. No seat is taken by it: a seat
+      // is a document of its own in `eventBusSeats`, which this cannot touch.
       allow update: if can('MANAGE_CALENDAR')
                     || (isSignedIn()
-                        && onlyChanged(['registeredCount', 'registrationSerial', 'updatedAt'])
+                        && onlyChanged(['registeredCount', 'registrationSerial',
+                                        'busLoad', 'updatedAt'])
                         && (!('registeredCount' in changedKeys())
                             || (request.resource.data.registeredCount is int
                                 && request.resource.data.registeredCount >= 0))
+                        && (!('busLoad' in changedKeys())
+                            || request.resource.data.busLoad is map)
                         && (!('registrationSerial' in changedKeys())
                             || (request.resource.data.registrationSerial is int
                                 && request.resource.data.registrationSerial >= 0)));
@@ -1117,6 +1136,104 @@ service cloud.firestore {
       // Deleted with the booking it belongs to, and by nobody else. Numbers
       // that outlive the booking are numbers nobody is keeping on purpose.
       allow delete: if isAdmin();
+    }
+
+    /**
+     * One coach seat, held by one booking.
+     *
+     * THE DOCUMENT ID IS THE SEAT: `<eventId>_<coach>_<seat>`. That is the whole
+     * design, and it is why there is no transaction here and no map of taken
+     * seats anywhere. A seat is claimed by CREATING its document, and a create
+     * is only allowed where no document exists - so two travellers tapping seat
+     * 12 in the same second cannot both get it. The second one is refused by
+     * the database, not by arithmetic that a rule would have to trust somebody
+     * else to have done.
+     *
+     * It is also why nobody can take a seat from anybody. There is no update
+     * rule at all: an occupied seat cannot be rewritten, only given up by the
+     * person holding it or moved by an organiser. A map of seats on the event
+     * would have let one member's write replace the whole coach.
+     *
+     * `seat` and `bus` are stored as well as spelled into the id, because the
+     * list a seat plan draws is a query - by event and coach - and a query
+     * cannot read the id.
+     */
+    match /eventBusSeats/{seatId} {
+      /*
+        Everyone signed in reads the plan: knowing which seats are gone is the
+        whole point of showing it, and a seat cannot be shown as taken without
+        its document being read.
+    
+        AND READING IT GIVES THE WHOLE DOCUMENT. A rule cannot hand over "taken,
+        but not by whom" - a document is granted entire or not at all, which is
+        why the ID numbers sit in `bookingIdNumbers` and the public ticket is a
+        thin copy. So a seat deliberately carries NO NAME. What a member can
+        learn is a uid and a booking id, neither of which names anybody, and
+        they cannot list users to turn one into a name. The passenger's name
+        stays on the booking, which only staff may read, and the manifest joins
+        the two.
+      */
+      allow get: if isSignedIn();
+      allow list: if isSignedIn();
+
+      /**
+       * Taking a free seat.
+       *
+       * Only on a booking that is the person's own and has actually been
+       * approved - a request still waiting for the organiser holds no place on
+       * a coach, and must not be able to reserve one while it waits. The seat
+       * must name the coach that booking was put on, so nobody picks a seat on
+       * a coach they are not travelling on.
+       *
+       * THE HONEST LIMIT, said rather than hidden: this cannot check how many
+       * seats one booking has already taken. Counting documents is not
+       * something a rule can do, and the count cannot be kept on the booking
+       * either without letting a member write it - at which point it is the
+       * member's word again. So a determined member with a two-place booking
+       * could take every seat on their own coach. That is a nuisance, not a
+       * breach: it takes somebody signed in and approved for the trip, every
+       * seat names the booking that holds it, and an organiser clears them
+       * with the delete below. The screen is what keeps an honest person to
+       * their own places. It is the same limit the seat count on the event
+       * already carries, for the same reason.
+       */
+      allow create: if isSignedIn()
+                    && request.resource.data.userId == request.auth.uid
+                    && request.resource.data.seat is int
+                    && request.resource.data.seat >= 1
+                    && request.resource.data.bus is string
+                    && request.resource.data.eventId is string
+                    // Not deleted. A seat written as already-deleted would be
+                    // invisible to every plan drawn afterwards while still
+                    // occupying its id, so nobody could take it and nobody
+                    // could see why.
+                    && request.resource.data.deleted == false
+                    && request.resource.data.registrationId is string
+                    // No name on a seat: see the note on reading, above.
+                    && !('passengerName' in request.resource.data)
+                    && seatId == request.resource.data.eventId + '_'
+                                 + request.resource.data.bus + '_'
+                                 + string(request.resource.data.seat)
+                    && exists(/databases/$(database)/documents/eventRegistrations/$(request.resource.data.registrationId))
+                    && get(/databases/$(database)/documents/eventRegistrations/$(request.resource.data.registrationId)).data.userId
+                         == request.auth.uid
+                    && get(/databases/$(database)/documents/eventRegistrations/$(request.resource.data.registrationId)).data.status
+                         in ['confirmed', 'awaitingPayment']
+                    && get(/databases/$(database)/documents/eventRegistrations/$(request.resource.data.registrationId)).data.get('bus', '')
+                         == request.resource.data.bus;
+
+      // An organiser may seat somebody by hand, and move them. A member may
+      // not: see the note above on why there is no update for them.
+      allow create, update: if can('MANAGE_EVENT_BOOKINGS') || isAdmin();
+
+      // Giving up your own seat, or an organiser clearing one. The holder may
+      // release it because changing your mind about a seat is not an act that
+      // needs an organiser, and a seat nobody can give back is a seat lost for
+      // the trip.
+      allow delete: if isSignedIn()
+                    && (isAdmin()
+                        || can('MANAGE_EVENT_BOOKINGS')
+                        || resource.data.userId == request.auth.uid);
     }
 
     // =========================================================================

@@ -632,6 +632,38 @@ export interface PublicTicket extends BaseDoc {
 }
 
 /**
+ * One seat on one coach, held by one booking.
+ *
+ * THE DOCUMENT ID IS THE SEAT: `<eventId>_<coach>_<seat>`. Claiming a seat is
+ * creating its document, and a create is refused where one already exists, so
+ * the database itself is what stops two families taking seat 12 - not a count,
+ * not a transaction, and not a map that something has to keep in step.
+ *
+ * `bus` and `seat` are stored as well as spelled into the id because drawing a
+ * coach plan is a query by event and coach, and a query cannot read ids.
+ */
+export interface EventBusSeat extends BaseDoc {
+  eventId: string;
+  /** The coach's name, exactly as the event names it. */
+  bus: string;
+  /** 1-based, as printed on the coach. */
+  seat: number;
+  registrationId: string;
+  /**
+   * The account holding this seat. Deliberately the only thing here that points
+   * at a person, and it points weakly.
+   *
+   * NO NAME IS STORED. Every signed-in member can read these documents, because
+   * a seat cannot be drawn as taken without being read, and Firestore grants a
+   * document whole or not at all - so a name here would be a passenger list
+   * handed to anybody with an account. A uid names nobody, and a member cannot
+   * list users to turn one into a name. Names live on the booking, which only
+   * staff may read, and a manifest joins the two by `registrationId`.
+   */
+  userId: string;
+}
+
+/**
  * One line of an event's accounts: money in that did not come from a booking,
  * or money out.
  *
@@ -1761,6 +1793,15 @@ export interface DashboardStats {
   totalVideos: number;
   totalArticles: number;
   upcomingEvents: number;
+  /** Accounts waiting to be let into the app at all. */
   pendingRegistrations: number;
+  /**
+   * BOOKING requests waiting for a decision, across every event.
+   *
+   * A different question from `pendingRegistrations`, and the names are close
+   * enough that it is worth saying so: that one counts people waiting for an
+   * account, this counts people who have an account and have asked for a place.
+   */
+  waitingRequests: number;
   notificationsSent: number;
 }
