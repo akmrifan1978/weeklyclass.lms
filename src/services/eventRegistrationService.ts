@@ -33,7 +33,7 @@ import { getSettings } from './settingsService';
 import { ageRangeShort, formatDate } from '@/utils/date';
 import { toHijri } from '@/utils/hijri';
 import * as audit from './auditService';
-import { formatPhone } from '@/utils/phone';
+import { DIAL_COUNTRIES, formatPhone } from '@/utils/phone';
 import {
   money,
   netReceivedOn,
@@ -2617,8 +2617,14 @@ function manifestModel(
    * one helps nobody at a checkpoint and a wrong one is correctable by hand;
    * the proper answer is a nationality per traveller, collected where the ID
    * numbers already are.
+   *
+   * Carries the ISO CODE the account registered - 'LK' - not a country's name.
+   * The name is settled here, where the language is known; a caller handing
+   * over "Sri Lanka" would have answered that question before anybody chose a
+   * language.
    */
-  nationalityByBooking?: Record<string, string>
+  nationalityByBooking?: Record<string, string>,
+  lang: ManifestLang = 'both'
 ): {
   coaches: ManifestCoach[];
   title: string;
@@ -2627,9 +2633,12 @@ function manifestModel(
   hijri: string;
   gregorian: string;
   total: number;
+  /** The app's own words, in the language this model was built for. */
+  words: ReturnType<typeof manifestWords>;
 } {
   // Only parties that are actually travelling. A cancelled booking on a coach
   // manifest is a name the driver calls out to nobody.
+  const words = manifestWords(lang);
   const travelling = forReports(rows);
   const ordered = [...travelling].sort(
     (a, b) =>
@@ -2671,7 +2680,7 @@ function manifestModel(
         mobile: row.userMobile ?? '',
         name: person.name,
         iqama: papersFor(idNumbers, row.id, person.name).idNumber,
-        gender: person.gender === 'female' ? 'Female' : 'Male',
+        gender: person.gender === 'female' ? words.female : words.male,
         // THIS PERSON'S permit, not the family's. A party of five holds five
         // of them, and a column repeating one number down five rows is a
         // manifest that fails at the first checkpoint it is read at. The
@@ -2679,7 +2688,14 @@ function manifestModel(
         // ever collected.
         nusuk:
           papersFor(idNumbers, row.id, person.name).permitNumber || (row.reference ?? ''),
-        nationality: nationalityByBooking?.[row.id] ?? '',
+        nationality: (() => {
+          const iso = (nationalityByBooking?.[row.id] ?? '').toUpperCase();
+          if (!iso) return '';
+          return words.country(
+            iso,
+            DIAL_COUNTRIES.find((country) => country.iso === iso)?.name ?? iso
+          );
+        })(),
       });
     }
   }
@@ -2716,6 +2732,7 @@ function manifestModel(
     title: event?.title ?? 'Event',
     venue: event?.venue ?? event?.location ?? '',
     day,
+    words,
     hijri,
     gregorian: valid
       ? `${two(valid.getDate())}/${two(valid.getMonth() + 1)}/${valid.getFullYear()}\u0645`
@@ -2762,28 +2779,139 @@ function manifestColumns(lang: ManifestLang): { label: string; width: number }[]
     lang === 'en' ? en : lang === 'ar' ? ar : `${en} ${ar}`;
 
   return [
-    { label: 'Serial', width: 55 },
+    { label: lang === 'ar' ? '\u0645' : 'Serial', width: 55 },
     { label: pick('Mobail', AR.mobile), width: 110 },
     // Arabic in every mode: the column asks for the name AS WRITTEN in Arabic,
     // so its heading is the one word that is the same question either way.
     { label: AR.arabicName, width: 170 },
     { label: lang === 'en' ? 'Name' : lang === 'ar' ? AR.name : `${AR.name} -Name`, width: 200 },
     { label: pick('Iqama No.', AR.iqama), width: 120 },
-    { label: 'Gender', width: 70 },
+    { label: lang === 'ar' ? '\u0627\u0644\u062c\u0646\u0633' : 'Gender', width: 70 },
     { label: pick('Nationality', AR.nationality), width: 110 },
-    { label: 'Nusuk Permit Number', width: 140 },
-    // New, and English in every mode until the centre gives its own word.
-    { label: 'Seat', width: 70 },
+    {
+      label:
+        lang === 'ar'
+          ? '\u0631\u0642\u0645 \u062a\u0635\u0631\u064a\u062d \u0646\u0633\u0643'
+          : 'Nusuk Permit Number',
+      width: 140,
+    },
+    {
+      label: lang === 'ar' ? '\u0631\u0642\u0645 \u0627\u0644\u0645\u0642\u0639\u062f' : 'Seat',
+      width: 70,
+    },
   ];
 }
 
-/** The header block's labels, also the centre's own. */
-const PLATE = '\u0627\u0644\u0644\u0648\u062d\u0647';
-const DRIVER = '\u0627\u0644\u0633\u0627\u0626\u0642:';
-const CARRIER = '\u0627\u0644\u0646\u0627\u0642\u0644:';
-const DAY = '\u0627\u0644\u064a\u0648\u0645 (Day):';
-const DATE = '\u0627\u0644\u062a\u0627\u0631\u064a\u062e (Date):';
-const MATCHING = '\u0627\u0644\u0645\u0648\u0627\u0641\u0642:';
+/**
+ * The words the APP puts on the sheet, as against the words the organiser
+ * typed into the event.
+ *
+ * An Arabic sheet with "Male", "Sri Lanka" and "1 travelling" on it is an
+ * Arabic sheet in name only - the headings were translated and then every
+ * value under them was not. What cannot change is the centre's own data: the
+ * event's title, the venue, a coach called "Bus-A" and a person's name are
+ * what somebody typed, and this has no business rewriting them.
+ */
+function manifestWords(lang: ManifestLang): {
+  male: string;
+  female: string;
+  travelling: (count: number) => string;
+  noBus: string;
+  tab: string;
+  country: (iso: string, english: string) => string;
+} {
+  if (lang !== 'ar') {
+    return {
+      male: 'Male',
+      female: 'Female',
+      travelling: (count) => `${count} travelling`,
+      noBus: 'No bus',
+      tab: 'Manifest',
+      country: (_iso, english) => english,
+    };
+  }
+  // Only the countries the account form offers. Anything else falls back to
+  // the English name rather than to a guess.
+  const COUNTRIES: Record<string, string> = {
+    SA: '\u0627\u0644\u0633\u0639\u0648\u062f\u064a\u0629',
+    LK: '\u0633\u0631\u064a\u0644\u0627\u0646\u0643\u0627',
+    IN: '\u0627\u0644\u0647\u0646\u062f',
+    AE: '\u0627\u0644\u0625\u0645\u0627\u0631\u0627\u062a',
+    QA: '\u0642\u0637\u0631',
+    KW: '\u0627\u0644\u0643\u0648\u064a\u062a',
+    BH: '\u0627\u0644\u0628\u062d\u0631\u064a\u0646',
+    OM: '\u0639\u0645\u0627\u0646',
+    PK: '\u0628\u0627\u0643\u0633\u062a\u0627\u0646',
+    BD: '\u0628\u0646\u063a\u0644\u0627\u062f\u064a\u0634',
+    MV: '\u0627\u0644\u0645\u0627\u0644\u062f\u064a\u0641',
+    NP: '\u0646\u064a\u0628\u0627\u0644',
+    MY: '\u0645\u0627\u0644\u064a\u0632\u064a\u0627',
+    SG: '\u0633\u0646\u063a\u0627\u0641\u0648\u0631\u0629',
+    ID: '\u0625\u0646\u062f\u0648\u0646\u064a\u0633\u064a\u0627',
+    PH: '\u0627\u0644\u0641\u0644\u0628\u064a\u0646',
+    EG: '\u0645\u0635\u0631',
+    JO: '\u0627\u0644\u0623\u0631\u062f\u0646',
+    YE: '\u0627\u0644\u064a\u0645\u0646',
+    SD: '\u0627\u0644\u0633\u0648\u062f\u0627\u0646',
+    GB: '\u0627\u0644\u0645\u0645\u0644\u0643\u0629 \u0627\u0644\u0645\u062a\u062d\u062f\u0629',
+    US: '\u0627\u0644\u0648\u0644\u0627\u064a\u0627\u062a \u0627\u0644\u0645\u062a\u062d\u062f\u0629',
+    AU: '\u0623\u0633\u062a\u0631\u0627\u0644\u064a\u0627',
+  };
+  return {
+    male: '\u0630\u0643\u0631',
+    female: '\u0623\u0646\u062b\u0649',
+    travelling: (count) =>
+      `\u0639\u062f\u062f \u0627\u0644\u0645\u0633\u0627\u0641\u0631\u064a\u0646: ${count}`,
+    noBus: '\u0628\u062f\u0648\u0646 \u062d\u0627\u0641\u0644\u0629',
+    tab: '\u0643\u0634\u0641 \u0627\u0644\u0631\u0643\u0627\u0628',
+    country: (iso, english) => COUNTRIES[iso.toUpperCase()] ?? english,
+  };
+}
+
+/**
+ * The fill-in-by-hand header block's labels, in the chosen language.
+ *
+ * These were missed when the columns were made to follow the language, and it
+ * showed: an Arabic-only sheet still printed "(Day)" and "(Date)" in the
+ * corner, which is the one place a reader looks first. Same rule as the
+ * columns - the Arabic is the centre's own and the English half is REMOVED
+ * rather than rendered - so Arabic mode needed nothing invented.
+ *
+ * The English words are mine, and only ever appear in English mode, where the
+ * alternative is an English sheet with Arabic corners. `MATCHING` is the
+ * Gregorian date set against the Hijri one, which is what the Arabic says.
+ */
+function manifestLabels(lang: ManifestLang): {
+  plate: string;
+  driver: string;
+  carrier: string;
+  day: string;
+  date: string;
+  matching: string;
+} {
+  const AR = {
+    plate: '\u0627\u0644\u0644\u0648\u062d\u0647',
+    driver: '\u0627\u0644\u0633\u0627\u0626\u0642:',
+    carrier: '\u0627\u0644\u0646\u0627\u0642\u0644:',
+    day: '\u0627\u0644\u064a\u0648\u0645',
+    date: '\u0627\u0644\u062a\u0627\u0631\u064a\u062e',
+    matching: '\u0627\u0644\u0645\u0648\u0627\u0641\u0642:',
+  };
+  if (lang === 'en') {
+    return {
+      plate: 'Plate',
+      driver: 'Driver:',
+      carrier: 'Carrier:',
+      day: 'Day:',
+      date: 'Date:',
+      matching: 'Gregorian:',
+    };
+  }
+  if (lang === 'ar') {
+    return { ...AR, day: `${AR.day}:`, date: `${AR.date}:` };
+  }
+  return { ...AR, day: `${AR.day} (Day):`, date: `${AR.date} (Date):` };
+}
 
 /**
  * The coach manifests as a spreadsheet, one block per bus.
@@ -2802,10 +2930,19 @@ export function toBusManifest(
   lang: ManifestLang = 'both',
   nationalityByBooking?: Record<string, string>
 ): string {
-  const model = manifestModel(rows, event, idNumbers, seatsByBooking, nationalityByBooking);
+  const model = manifestModel(
+    rows,
+    event,
+    idNumbers,
+    seatsByBooking,
+    nationalityByBooking,
+    lang
+  );
   const NAVY = '#1F5C8B';
   const LINE = '#B8C9D9';
   const headings = manifestColumns(lang);
+  const { plate: PLATE, driver: DRIVER, carrier: CARRIER, day: DAY, date: DATE,
+    matching: MATCHING } = manifestLabels(lang);
   const columns = headings.length;
 
   const banner = (text: string, extra: string): string =>
@@ -2820,11 +2957,13 @@ export function toBusManifest(
 
   const header = (bus: string, count: number): string =>
     banner(
-      bus || 'No bus',
+      bus || model.words.noBus,
       `font-size:15pt;font-weight:bold;color:${NAVY};padding:12px 8px 2px;`
     ) +
     banner(
-      [model.title, model.venue, `${count} travelling`].filter(Boolean).join(' \u00b7 '),
+      [model.title, model.venue, model.words.travelling(count)]
+        .filter(Boolean)
+        .join(' \u00b7 '),
       'font-size:10pt;color:#6B7A8C;padding:0 8px 8px;'
     ) +
     // Left to be written in on the day, exactly as they are on the centre's
@@ -2873,7 +3012,7 @@ export function toBusManifest(
     '\ufeff<html xmlns:x="urn:schemas-microsoft-com:office:excel"><head>' +
     '<meta charset="utf-8">' +
     '<!--[if gte mso 9]><xml><x:ExcelWorkbook><x:ExcelWorksheets><x:ExcelWorksheet>' +
-    '<x:Name>Manifest</x:Name></x:ExcelWorksheet></x:ExcelWorksheets>' +
+    `<x:Name>${esc(model.words.tab)}</x:Name></x:ExcelWorksheet></x:ExcelWorksheets>` +
     '</x:ExcelWorkbook></xml><![endif]-->' +
     '</head><body><table cellspacing="0" cellpadding="0" ' +
     'style="border-collapse:collapse;font-family:Calibri,Arial,sans-serif;font-size:10pt;">' +
@@ -2887,7 +3026,7 @@ export function toBusManifest(
       )
       .join('') +
     (model.coaches.length === 0
-      ? banner('Nobody is travelling yet.', 'padding:10px 8px;color:#6B7A8C;')
+      ? banner(model.words.travelling(0), 'padding:10px 8px;color:#6B7A8C;')
       : '') +
     '</table></body></html>'
   );
@@ -2909,14 +3048,23 @@ export function toPrintableManifest(
   lang: ManifestLang = 'both',
   nationalityByBooking?: Record<string, string>
 ): string {
-  const model = manifestModel(rows, event, idNumbers, seatsByBooking, nationalityByBooking);
+  const model = manifestModel(
+    rows,
+    event,
+    idNumbers,
+    seatsByBooking,
+    nationalityByBooking,
+    lang
+  );
   const headings = manifestColumns(lang);
+  const { plate: PLATE, driver: DRIVER, carrier: CARRIER, day: DAY, date: DATE,
+    matching: MATCHING } = manifestLabels(lang);
 
   const sheet = (coach: ManifestCoach, last: boolean): string =>
     `<section class="coach${last ? ' last' : ''}">` +
-    `<h1>${esc(coach.bus || 'No bus')}</h1>` +
+    `<h1>${esc(coach.bus || model.words.noBus)}</h1>` +
     `<p class="sub">${esc(
-      [model.title, model.venue, `${coach.people.length} travelling`]
+      [model.title, model.venue, model.words.travelling(coach.people.length)]
         .filter(Boolean)
         .join(' \u00b7 ')
     )}</p>` +
@@ -2977,7 +3125,7 @@ export function toPrintableManifest(
     'td.tel{text-align:center;white-space:nowrap;font-variant-numeric:tabular-nums}' +
     '</style></head><body>' +
     (model.coaches.length === 0
-      ? '<p class="sub">Nobody is travelling yet.</p>'
+      ? `<p class="sub">${esc(model.words.travelling(0))}</p>`
       : model.coaches
           .map((coach, index) => sheet(coach, index === model.coaches.length - 1))
           .join('')) +
