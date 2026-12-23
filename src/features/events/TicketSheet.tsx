@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useEffect, useState } from 'react';
 import { Linking, Pressable, StyleSheet, Text, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import QRCode from 'react-native-qrcode-svg';
@@ -13,6 +13,7 @@ import {
   refundedOn,
 } from '@/utils/bookingMoney';
 import * as bookings from '@/services/eventRegistrationService';
+import * as seating from '@/services/busSeatService';
 import type { CalendarEvent, EventRegistration } from '@/types';
 import { FormSheet } from '@/components/ui';
 import { RatingPrompt } from '@/components/shared/RatingPrompt';
@@ -41,6 +42,42 @@ export function TicketSheet({
   onClose: () => void;
 }) {
   const { t, i18n } = useTranslation();
+
+  /**
+   * The seats this party chose, fetched when the ticket is opened.
+   *
+   * Above the early return because it is a hook, and hooks cannot sit behind a
+   * condition. Asked for only on a coach event with a coach assigned, so the
+   * gathering - which runs none - spends nothing on this.
+   */
+  const [seatNumbers, setSeatNumbers] = useState<number[]>([]);
+  const seatEventId = registration?.eventId;
+  const seatBookingId = registration?.id;
+  const seatBus = registration?.bus;
+  useEffect(() => {
+    if (!visible || !seatEventId || !seatBookingId || !seatBus) {
+      setSeatNumbers([]);
+      return;
+    }
+    let alive = true;
+    void seating
+      .coachSeats(seatEventId, seatBus)
+      .then((rows) => {
+        if (alive) {
+          setSeatNumbers(seating.seatsOfBooking(rows, seatBookingId).map((row) => row.seat));
+        }
+      })
+      // A ticket that cannot reach the seat list is still a ticket. The coach
+      // and the code are what get somebody through the door; the seat is a
+      // convenience, and failing to fetch it must not blank the page.
+      .catch(() => {
+        if (alive) setSeatNumbers([]);
+      });
+    return () => {
+      alive = false;
+    };
+  }, [visible, seatEventId, seatBookingId, seatBus]);
+
   if (!registration) return null;
 
   const code = bookings.ticketCode(registration.id);
@@ -247,6 +284,17 @@ export function TicketSheet({
             <View style={styles.bus}>
               <Ionicons name="bus" size={16} color={brand.navy} />
               <Text style={styles.busName}>{registration.bus}</Text>
+              {/* The seats, where they have been chosen. On the ticket because
+                  this is the screen held up at the door of the coach, and a
+                  coach name without a seat still leaves somebody standing in
+                  the aisle asking. Absent rather than "none" when nothing has
+                  been chosen: the Choose seats button is on the event card and
+                  an empty label here would look like a seat called none. */}
+              {seatNumbers.length > 0 ? (
+                <Text style={styles.busSeats}>
+                  {t('event.seatNumbers', { seats: seatNumbers.join(', ') })}
+                </Text>
+              ) : null}
             </View>
           ) : null}
 
@@ -269,10 +317,20 @@ export function TicketSheet({
               </View>
             )}
             <View style={styles.count}>
-              <Text style={[styles.countValue, paid ? styles.paid : styles.unpaid]}>
-                {state === 'partial'
-                  ? `${received} / ${registration.amount}`
-                  : t(paid ? 'event.paidYes' : 'event.paidNo')}
+              {/* "0 SAR" and "Unpaid" side by side read as a debt on a ticket
+                  that is perfectly in order. A place nothing was asked for is
+                  FREE, and it is settled - so it wears the settled colour. */}
+              <Text
+                style={[
+                  styles.countValue,
+                  paid || state === 'free' ? styles.paid : styles.unpaid,
+                ]}
+              >
+                {state === 'free'
+                  ? t('event.freeOfCharge')
+                  : state === 'partial'
+                    ? `${received} / ${registration.amount}`
+                    : t(paid ? 'event.paidYes' : 'event.paidNo')}
               </Text>
               <Text style={styles.countLabel}>{t('event.payment')}</Text>
             </View>
@@ -502,6 +560,7 @@ const styles = StyleSheet.create({
     backgroundColor: colors.surfaceMuted,
   },
   busName: { fontSize: fontSize.md, fontWeight: fontWeight.bold, color: brand.navy },
+  busSeats: { fontSize: fontSize.sm, fontWeight: fontWeight.semibold, color: brand.navy },
   code: {
     fontSize: 34,
     fontWeight: fontWeight.bold,

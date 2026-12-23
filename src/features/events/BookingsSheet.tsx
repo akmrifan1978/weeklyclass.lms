@@ -12,12 +12,14 @@ import { printDocument, saveTextFile, safeFilename } from '@/utils/download';
 import { toE164 } from '@/utils/phone';
 import { whatsappGroupLink } from '@/utils/validation';
 import * as bookings from '@/services/eventRegistrationService';
+import * as seating from '@/services/busSeatService';
 import * as calendar from '@/services/calendarService';
 import { BookingSheet, type PartyMember } from './BookingSheet';
 import { DoorScanner } from './DoorScanner';
 import type { AgeGroup, CalendarEvent, EventRegistration, Gender } from '@/types';
 import {
   Button,
+  ChipGroup,
   ConfirmDialog,
   EmptyState,
   FormSheet,
@@ -142,6 +144,15 @@ export function BookingsSheet({
   const [busyId, setBusyId] = useState<string | null>(null);
   const [confirmCancel, setConfirmCancel] = useState<EventRegistration | null>(null);
   const [confirmUnapprove, setConfirmUnapprove] = useState<EventRegistration | null>(null);
+  /**
+   * Which language the coach manifest prints its own words in.
+   *
+   * `both` is the centre's template and the default, so an organiser who never
+   * touches this gets the sheet they already had. Held on the screen rather
+   * than saved on the event: it is a property of the copy being printed - one
+   * for the driver, one for the agent - not of the trip.
+   */
+  const [manifestLang, setManifestLang] = useState<bookings.ManifestLang>('both');
   /** Showing only the requests still waiting, rather than the whole list. */
   const [waitingOnly, setWaitingOnly] = useState(false);
   const [rejecting, setRejecting] = useState<EventRegistration | null>(null);
@@ -384,16 +395,29 @@ export function BookingsSheet({
     }
     try {
       const index = await loadIdNumbers();
+      /*
+       * The seats, in one query for the whole trip rather than one per coach.
+       * A manifest is the document seats exist FOR - the point of choosing
+       * seat 12 is that somebody at the depot can see it belongs to you - so
+       * a failure here is reported rather than swallowed: a sheet with the
+       * column silently blank would be handed over as if nobody had chosen.
+       */
+      const seatsByBooking: Record<string, number[]> = {};
+      if (event) {
+        for (const seat of await seating.tripSeats(event.id)) {
+          (seatsByBooking[seat.registrationId] ??= []).push(seat.seat);
+        }
+      }
       if (onPaper) {
         await printDocument(
           safeFilename(`${event?.title ?? 'event'}-manifest`, 'html'),
-          bookings.toPrintableManifest(reportRows, event, index)
+          bookings.toPrintableManifest(reportRows, event, index, seatsByBooking, manifestLang)
         );
         return;
       }
       await saveTextFile(
         safeFilename(`${event?.title ?? 'event'}-manifest`, 'xls'),
-        bookings.toBusManifest(reportRows, event, index),
+        bookings.toBusManifest(reportRows, event, index, seatsByBooking, manifestLang),
         'application/vnd.ms-excel;charset=utf-8;'
       );
       toast.success(t('event.exported', { count: reportRows.length }));
@@ -550,6 +574,19 @@ export function BookingsSheet({
                   variant="outline"
                   onPress={() => void exportManifest(true)}
                 />
+                {/* Which language the two above print their headings in.
+                    Beside them rather than inside each, because it is one
+                    answer governing both and a chooser repeated on every
+                    export button is the same question asked twice. */}
+                <ChipGroup
+                  options={[
+                    { label: t('event.manifestLangBoth'), value: 'both' },
+                    { label: t('event.manifestLangEn'), value: 'en' },
+                    { label: '\u0627\u0644\u0639\u0631\u0628\u064a\u0629', value: 'ar' },
+                  ]}
+                  value={manifestLang}
+                  onChange={(value) => setManifestLang(value as bookings.ManifestLang)}
+                />
               </>
             ) : null}
             {/* Admin only, matching the rule the database enforces, and never
@@ -698,7 +735,11 @@ export function BookingsSheet({
                 <Chip
                   label={paymentLabel(row, t)}
                   tone={
-                    bookings.paymentStateOf(row) === 'paid'
+                    bookings.paymentStateOf(row) === 'paid' ||
+                    // Free is settled, not outstanding: it wears the same
+                    // colour as paid because it means the same thing to
+                    // anybody scanning the list for who still owes.
+                    bookings.paymentStateOf(row) === 'free'
                       ? 'success'
                       : bookings.paymentStateOf(row) === 'refunded'
                         ? 'danger'
@@ -1375,6 +1416,9 @@ function paymentLabel(
 ): string {
   const state = bookings.paymentStateOf(row);
   if (state === 'paid') return t('event.paidYes');
+  // Nothing was ever asked for. Saying "Unpaid" of a free place reads as a
+  // debt, and sends somebody chasing a contribution that does not exist.
+  if (state === 'free') return t('event.freeOfCharge');
   if (state === 'unpaid') return t('event.paidNo');
   if (state === 'refunded') {
     return t('event.refundedChip', { amount: bookings.refundedOn(row), currency: row.currency });

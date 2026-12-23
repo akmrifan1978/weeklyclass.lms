@@ -2583,6 +2583,15 @@ interface ManifestPerson {
   iqama: string;
   gender: string;
   nusuk: string;
+  /**
+   * The seats this PARTY chose, on the party's first line only.
+   *
+   * Not per person, because the app does not know which of a family sits in
+   * which seat and will not pretend to: seats are chosen as a block of four,
+   * not assigned to four names. Printing the block against the lead name is
+   * true; spreading it down four rows would invent an allocation nobody made.
+   */
+  seats: string;
 }
 
 interface ManifestCoach {
@@ -2593,7 +2602,9 @@ interface ManifestCoach {
 function manifestModel(
   rows: EventRegistration[],
   event?: CalendarEvent | null,
-  idNumbers?: IdNumberIndex
+  idNumbers?: IdNumberIndex,
+  /** Seats chosen across the trip, keyed by booking. Absent before any were. */
+  seatsByBooking?: Record<string, number[]>
 ): {
   coaches: ManifestCoach[];
   title: string;
@@ -2624,7 +2635,7 @@ function manifestModel(
       ? row.participants
       : [{ name: row.userName, gender: 'male' as const, ageGroup: 'adult' as const, price: 0 }];
 
-    for (const person of people) {
+    for (const [index, person] of people.entries()) {
       total += 1;
       coach.people.push({
         // Numbered within the coach, not across the trip. The sheets print
@@ -2633,6 +2644,12 @@ function manifestModel(
         // bus - cannot tell a gap from a missing passenger. Per coach it
         // runs 1 to n and the last number IS the headcount.
         serial: coach.people.length + 1,
+        // The party's seats, on the party's FIRST line only - the same shape
+        // the contact column deliberately does not use, and for the opposite
+        // reason: a phone number is true of every line, a block of four seats
+        // is true of the booking and of no one line in it.
+        seats:
+          index === 0 ? (seatsByBooking?.[row.id] ?? []).slice().sort((a, b) => a - b).join(', ') : '',
         // On EVERY line, unlike the booking exports, where a number repeated
         // down a family is noise. This sheet is handed to somebody outside the
         // centre who may have to telephone about one person on it, and a blank
@@ -2698,16 +2715,52 @@ function manifestModel(
  * a carrier already recognises should not arrive looking like a different one,
  * and the Arabic in it is theirs, not an invention of this file.
  */
-const MANIFEST_COLUMNS: { label: string; width: number }[] = [
-  { label: 'Serial', width: 55 },
-  { label: 'Mobail \u0627\u0644\u062c\u0648\u0627\u0644', width: 110 },
-  { label: '\u0639\u0631\u0628\u064a-\u0627\u0633\u0645', width: 170 },
-  { label: '\u0627\u0644\u0627\u0633\u0645 -Name', width: 200 },
-  { label: 'Iqama No. \u0631\u0642\u0645 \u0627\u0644\u0627\u0642\u0627\u0645\u0629', width: 120 },
-  { label: 'Gender', width: 70 },
-  { label: 'Nationality \u0627\u0644\u062c\u0646\u0633\u064a\u0629', width: 110 },
-  { label: 'Nusuk Permit Number', width: 140 },
-];
+/**
+ * Which language the manifest's own words are printed in.
+ *
+ * `both` is what the centre's template does and stays the default, so an
+ * organiser who never touches this gets exactly the sheet they had.
+ */
+export type ManifestLang = 'both' | 'en' | 'ar';
+
+/**
+ * The columns, in the chosen language.
+ *
+ * NOTHING HERE IS TRANSLATED BY THIS FILE. The Arabic is the centre's own,
+ * lifted from the template this sheet copies, and the Arabic-only mode works
+ * by REMOVING the English half of a label rather than by rendering the English
+ * into Arabic. Where the template gave no Arabic - Serial, Gender, the Nusuk
+ * permit, and the seat column, which the template predates - the English
+ * stands in every mode. A guessed heading on a document handed to a travel
+ * agent is worse than an English one, and these four are waiting on the
+ * centre's own words.
+ */
+function manifestColumns(lang: ManifestLang): { label: string; width: number }[] {
+  const AR = {
+    mobile: '\u0627\u0644\u062c\u0648\u0627\u0644',
+    arabicName: '\u0639\u0631\u0628\u064a-\u0627\u0633\u0645',
+    name: '\u0627\u0644\u0627\u0633\u0645',
+    iqama: '\u0631\u0642\u0645 \u0627\u0644\u0627\u0642\u0627\u0645\u0629',
+    nationality: '\u0627\u0644\u062c\u0646\u0633\u064a\u0629',
+  };
+  const pick = (en: string, ar: string): string =>
+    lang === 'en' ? en : lang === 'ar' ? ar : `${en} ${ar}`;
+
+  return [
+    { label: 'Serial', width: 55 },
+    { label: pick('Mobail', AR.mobile), width: 110 },
+    // Arabic in every mode: the column asks for the name AS WRITTEN in Arabic,
+    // so its heading is the one word that is the same question either way.
+    { label: AR.arabicName, width: 170 },
+    { label: lang === 'en' ? 'Name' : lang === 'ar' ? AR.name : `${AR.name} -Name`, width: 200 },
+    { label: pick('Iqama No.', AR.iqama), width: 120 },
+    { label: 'Gender', width: 70 },
+    { label: pick('Nationality', AR.nationality), width: 110 },
+    { label: 'Nusuk Permit Number', width: 140 },
+    // New, and English in every mode until the centre gives its own word.
+    { label: 'Seat', width: 70 },
+  ];
+}
 
 /** The header block's labels, also the centre's own. */
 const PLATE = '\u0627\u0644\u0644\u0648\u062d\u0647';
@@ -2729,12 +2782,15 @@ const MATCHING = '\u0627\u0644\u0645\u0648\u0627\u0641\u0642:';
 export function toBusManifest(
   rows: EventRegistration[],
   event?: CalendarEvent | null,
-  idNumbers?: IdNumberIndex
+  idNumbers?: IdNumberIndex,
+  seatsByBooking?: Record<string, number[]>,
+  lang: ManifestLang = 'both'
 ): string {
-  const model = manifestModel(rows, event, idNumbers);
+  const model = manifestModel(rows, event, idNumbers, seatsByBooking);
   const NAVY = '#1F5C8B';
   const LINE = '#B8C9D9';
-  const columns = MANIFEST_COLUMNS.length;
+  const headings = manifestColumns(lang);
+  const columns = headings.length;
 
   const banner = (text: string, extra: string): string =>
     `<tr><td colspan="${columns}" style="${extra}">${esc(text)}</td></tr>`;
@@ -2762,7 +2818,7 @@ export function toBusManifest(
     `<tr>${slot(CARRIER, '', 2)}${slot(MATCHING, model.gregorian, 2)}</tr>` +
     `<tr><td colspan="${columns}" style="height:8px;"></td></tr>` +
     '<tr>' +
-    MANIFEST_COLUMNS.map(
+    headings.map(
       (column) =>
         `<th style="background:${NAVY};color:#FFFFFF;border:1px solid ${NAVY};` +
         `padding:6px 8px;font-size:10pt;text-align:center;">${esc(column.label)}</th>`
@@ -2791,6 +2847,7 @@ export function toBusManifest(
           cell(person.gender, 'text-align:center;') +
           cell('') +
           cell(person.nusuk, `${text}text-align:center;`) +
+          cell(person.seats, 'text-align:center;font-weight:bold;') +
           '</tr>'
         );
       })
@@ -2804,7 +2861,7 @@ export function toBusManifest(
     '</x:ExcelWorkbook></xml><![endif]-->' +
     '</head><body><table cellspacing="0" cellpadding="0" ' +
     'style="border-collapse:collapse;font-family:Calibri,Arial,sans-serif;font-size:10pt;">' +
-    MANIFEST_COLUMNS.map((column) => `<col style="width:${column.width}px">`).join('') +
+    headings.map((column) => `<col style="width:${column.width}px">`).join('') +
     model.coaches
       .map(
         (coach) =>
@@ -2831,9 +2888,12 @@ export function toBusManifest(
 export function toPrintableManifest(
   rows: EventRegistration[],
   event?: CalendarEvent | null,
-  idNumbers?: IdNumberIndex
+  idNumbers?: IdNumberIndex,
+  seatsByBooking?: Record<string, number[]>,
+  lang: ManifestLang = 'both'
 ): string {
-  const model = manifestModel(rows, event, idNumbers);
+  const model = manifestModel(rows, event, idNumbers, seatsByBooking);
+  const headings = manifestColumns(lang);
 
   const sheet = (coach: ManifestCoach, last: boolean): string =>
     `<section class="coach${last ? ' last' : ''}">` +
@@ -2852,7 +2912,7 @@ export function toPrintableManifest(
     `<th>${esc(MATCHING)}</th><td>${esc(model.gregorian)}</td></tr>` +
     '</tbody></table>' +
     '<table class="people"><thead><tr>' +
-    MANIFEST_COLUMNS.map((column) => `<th>${esc(column.label)}</th>`).join('') +
+    headings.map((column) => `<th>${esc(column.label)}</th>`).join('') +
     '</tr></thead><tbody>' +
     coach.people
       .map(
@@ -2866,6 +2926,7 @@ export function toPrintableManifest(
           `<td class="c">${esc(person.gender)}</td>` +
           '<td></td>' +
           `<td class="tel">${esc(person.nusuk)}</td>` +
+          `<td class="c">${esc(person.seats)}</td>` +
           '</tr>'
       )
       .join('') +
