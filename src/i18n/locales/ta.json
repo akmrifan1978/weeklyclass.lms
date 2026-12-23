@@ -1666,7 +1666,12 @@
     "seatAssignTo": "Or seat one of these:",
     "seatAssignRow": "{{name}} — {{chosen}} of {{total}} seated",
     "seatAssigned": "Seat {{seat}} given to {{name}}.",
-    "seatNobodyToSeat": "Everybody on this coach already has their seats."
+    "seatNobodyToSeat": "Everybody on this coach already has their seats.",
+    "manifestLanguage": "Language of the headings",
+    "manifestFormat": "Download as",
+    "manifestAsExcel": "Excel",
+    "manifestAsPdf": "PDF, for printing",
+    "manifestLangNote": "Serial, Gender, Nusuk Permit Number and Seat stay in English — the template has no Arabic for them."
   },
   "notes": {
     "new": "புதிய குறிப்பு",
