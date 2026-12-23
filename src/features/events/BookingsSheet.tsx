@@ -200,6 +200,16 @@ export function BookingsSheet({
   const [seatPlan, setSeatPlan] = useState(false);
   /** The manifest export sheet: which language, then which format. */
   const [manifestSheet, setManifestSheet] = useState(false);
+  /**
+   * What the manifest will have nothing to print, counted before it is.
+   *
+   * A sheet came out with five empty columns and said nothing about it, and
+   * every blank was honest - no mobile on the booking, no country on the
+   * account, no ID numbers recorded, a seat held by a booking since deleted.
+   * Honest and useless: this document is read at a depot or a checkpoint, and
+   * a hole in it is discovered there, by somebody who cannot fix it.
+   */
+  const [manifestGaps, setManifestGaps] = useState<string[] | null>(null);
 
   const buses = bookings.busesOf(event?.registration);
   /*
@@ -394,58 +404,93 @@ export function BookingsSheet({
    * would be two more buttons producing a document about vehicles nobody is
    * travelling on.
    */
+  /**
+   * Everything the manifest needs beyond the bookings themselves.
+   *
+   * One place, because the warning and the sheet have to be looking at the
+   * same thing: a count drawn from a second, separate read could name a hole
+   * the document does not have, or miss one it does.
+   */
+  const loadManifestExtras = async (): Promise<{
+    index: bookings.IdNumberIndex | undefined;
+    nationalityByBooking: Record<string, string>;
+    seatsByBooking: Record<string, number[]>;
+  }> => {
+    const index = await loadIdNumbers();
+
+    /*
+     * Where each party is from, taken from the account that booked them.
+     *
+     * The ISO CODE goes over, not a country's name: which name is the
+     * report's question, and answering it here would quietly settle the
+     * sheet's language before the organiser had chosen one.
+     *
+     * One read per DISTINCT booker rather than per booking, and the whole lot
+     * in parallel. A failure on any one is swallowed to a blank: a manifest
+     * missing one nationality is still the document that gets the coach away.
+     * What a blank is no longer allowed to be is SILENT.
+     */
+    const nationalityByBooking: Record<string, string> = {};
+    const byUser = new Map<string, string>();
+    const uids = [...new Set(reportRows.map((row) => row.userId).filter(Boolean))];
+    await Promise.all(
+      uids.map(async (uid) => {
+        const account = await getUser(uid).catch(() => null);
+        const iso = (account?.country ?? '').toUpperCase();
+        if (iso) byUser.set(uid, iso);
+      })
+    );
+    for (const row of reportRows) {
+      const iso = byUser.get(row.userId);
+      if (iso) nationalityByBooking[row.id] = iso;
+    }
+
+    /* The seats, in one query for the whole trip rather than one per coach. */
+    const seatsByBooking: Record<string, number[]> = {};
+    if (event) {
+      for (const seat of await seating.tripSeats(event.id)) {
+        // A seat held back belongs to no booking, so it keys nothing. It is
+        // still OCCUPIED on the coach - the driver's sheet just has no line
+        // to print it against, since every line here is a passenger.
+        if (seating.isReserved(seat)) continue;
+        (seatsByBooking[seat.registrationId] ??= []).push(seat.seat);
+      }
+    }
+    return { index, nationalityByBooking, seatsByBooking };
+  };
+
+  /** Count the holes when the sheet opens, so they are seen before the paper is out. */
+  const checkManifest = async () => {
+    setManifestGaps(null);
+    if (reportRows.length === 0) return;
+    try {
+      const extras = await loadManifestExtras();
+      const gaps = bookings.manifestGaps(
+        reportRows,
+        extras.index,
+        extras.nationalityByBooking,
+        extras.seatsByBooking
+      );
+      const found: string[] = [];
+      if (gaps.mobile) found.push(t('event.gapMobile', { count: gaps.mobile }));
+      if (gaps.iqama) found.push(t('event.gapIqama', { count: gaps.iqama }));
+      if (gaps.nusuk) found.push(t('event.gapNusuk', { count: gaps.nusuk }));
+      if (gaps.nationality) found.push(t('event.gapNationality', { count: gaps.nationality }));
+      if (gaps.seat) found.push(t('event.gapSeat', { count: gaps.seat }));
+      setManifestGaps(found);
+    } catch {
+      // Not being able to count the holes is no reason to block the download.
+      setManifestGaps(null);
+    }
+  };
+
   const exportManifest = async (onPaper: boolean) => {
     if (reportRows.length === 0) {
       toast.error(t(rows.length === 0 ? 'event.noAttendees' : 'event.noneApproved'));
       return;
     }
     try {
-      const index = await loadIdNumbers();
-
-      /*
-       * Where each party is from, taken from the account that booked them.
-       *
-       * The ISO CODE goes over, not a country's name: which name - "Sri Lanka"
-       * or \u0633\u0631\u064a\u0644\u0627\u0646\u0643\u0627 - is the report's question, and answering it here
-       * would quietly fix the sheet's language before the organiser chose one.
-       *
-       * One read per DISTINCT booker rather than per booking, and the whole
-       * lot in parallel. A failure on any one is swallowed to a blank: a
-       * manifest missing one nationality is still the document that gets the
-       * coach away, and refusing to produce it over a profile nobody filled
-       * in would be the worse trade.
-       */
-      const nationalityByBooking: Record<string, string> = {};
-      const byUser = new Map<string, string>();
-      const uids = [...new Set(reportRows.map((row) => row.userId).filter(Boolean))];
-      await Promise.all(
-        uids.map(async (uid) => {
-          const account = await getUser(uid).catch(() => null);
-          const iso = (account?.country ?? '').toUpperCase();
-          if (iso) byUser.set(uid, iso);
-        })
-      );
-      for (const row of reportRows) {
-        const iso = byUser.get(row.userId);
-        if (iso) nationalityByBooking[row.id] = iso;
-      }
-      /*
-       * The seats, in one query for the whole trip rather than one per coach.
-       * A manifest is the document seats exist FOR - the point of choosing
-       * seat 12 is that somebody at the depot can see it belongs to you - so
-       * a failure here is reported rather than swallowed: a sheet with the
-       * column silently blank would be handed over as if nobody had chosen.
-       */
-      const seatsByBooking: Record<string, number[]> = {};
-      if (event) {
-        for (const seat of await seating.tripSeats(event.id)) {
-          // A seat held back belongs to no booking, so it keys nothing. It is
-          // still OCCUPIED on the coach - the driver's sheet just has no line
-          // to print it against, since every line here is a passenger.
-          if (seating.isReserved(seat)) continue;
-          (seatsByBooking[seat.registrationId] ??= []).push(seat.seat);
-        }
-      }
+      const { index, nationalityByBooking, seatsByBooking } = await loadManifestExtras();
       if (onPaper) {
         await printDocument(
           safeFilename(`${event?.title ?? 'event'}-manifest`, 'html'),
@@ -625,7 +670,10 @@ export function BookingsSheet({
                   icon="bus-outline"
                   size="sm"
                   variant="outline"
-                  onPress={() => setManifestSheet(true)}
+                  onPress={() => {
+                    setManifestSheet(true);
+                    void checkManifest();
+                  }}
                 />
                 {/* The plan itself, where a seat is moved or held back.
                     Beside the manifests because those are what it ends up
@@ -1067,6 +1115,20 @@ export function BookingsSheet({
           onChange={(value) => setManifestLang(value as bookings.ManifestLang)}
         />
         <Text style={styles.manifestHint}>{t('event.manifestLangNote')}</Text>
+
+        {/* What the sheet will have nothing to print. Here rather than after
+            the download, because by then the paper is already out. */}
+        {manifestGaps && manifestGaps.length > 0 ? (
+          <View style={styles.manifestGaps}>
+            <Text style={styles.manifestGapsTitle}>{t('event.manifestGaps')}</Text>
+            {manifestGaps.map((line) => (
+              <Text key={line} style={styles.manifestGapsLine}>
+                {`\u2022 ${line}`}
+              </Text>
+            ))}
+            <Text style={styles.manifestHint}>{t('event.manifestGapsNote')}</Text>
+          </View>
+        ) : null}
 
         <Text style={styles.manifestLabel}>{t('event.manifestFormat')}</Text>
         <Button
@@ -1599,6 +1661,21 @@ const styles = StyleSheet.create({
     marginBottom: spacing.xs,
   },
   manifestHint: { fontSize: fontSize.xs, color: colors.textMuted, marginTop: spacing.xs },
+  manifestGaps: {
+    marginTop: spacing.md,
+    padding: spacing.sm,
+    borderRadius: radius.md,
+    backgroundColor: `${colors.warning}1A`,
+    borderWidth: 1,
+    borderColor: `${colors.warning}55`,
+  },
+  manifestGapsTitle: {
+    fontSize: fontSize.sm,
+    fontWeight: fontWeight.semibold,
+    color: colors.text,
+    marginBottom: spacing.xs,
+  },
+  manifestGapsLine: { fontSize: fontSize.sm, color: colors.text, marginTop: 2 },
   rejectRoom: {
     fontSize: fontSize.sm,
     color: colors.textMuted,

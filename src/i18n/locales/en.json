@@ -1671,7 +1671,14 @@
     "manifestFormat": "Download as",
     "manifestAsExcel": "Excel",
     "manifestAsPdf": "PDF, for printing",
-    "manifestLangNote": "Serial, Gender, Nusuk Permit Number and Seat stay in English — the template has no Arabic for them."
+    "manifestLangNote": "Serial, Gender, Nusuk Permit Number and Seat stay in English — the template has no Arabic for them.",
+    "manifestGaps": "This sheet will have blanks",
+    "manifestGapsNote": "The sheet still downloads. Fill these in and print again if the blanks matter.",
+    "gapMobile": "{{count}} booking(s) with no mobile number",
+    "gapIqama": "{{count}} traveller(s) with no Iqama number",
+    "gapNusuk": "{{count}} traveller(s) with no Nusuk permit number",
+    "gapNationality": "{{count}} traveller(s) with no nationality on their account",
+    "gapSeat": "{{count}} booking(s) with no seat chosen"
   },
   "notes": {
     "new": "New note",
