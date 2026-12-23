@@ -1211,6 +1211,14 @@ service cloud.firestore {
                     && request.resource.data.registrationId is string
                     // No name on a seat: see the note on reading, above.
                     && !('passengerName' in request.resource.data)
+                    // A RESERVATION is an organiser holding a seat back, with
+                    // no booking in it. A member cannot make one: the booking
+                    // checks below already refuse a seat with no real booking
+                    // of their own behind it, and this refuses the label too,
+                    // so a traveller cannot dress their own seat up as one the
+                    // centre is keeping.
+                    && !('reserved' in request.resource.data)
+                    && !('note' in request.resource.data)
                     && seatId == request.resource.data.eventId + '_'
                                  + request.resource.data.bus + '_'
                                  + string(request.resource.data.seat)

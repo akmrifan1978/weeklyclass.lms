@@ -16,6 +16,7 @@ import * as seating from '@/services/busSeatService';
 import * as calendar from '@/services/calendarService';
 import { BookingSheet, type PartyMember } from './BookingSheet';
 import { DoorScanner } from './DoorScanner';
+import { CoachSeatManager } from './CoachSeatManager';
 import type { AgeGroup, CalendarEvent, EventRegistration, Gender } from '@/types';
 import {
   Button,
@@ -194,6 +195,8 @@ export function BookingsSheet({
    */
   const [savedLink, setSavedLink] = useState<string | null | undefined>(undefined);
   const [scanning, setScanning] = useState(false);
+  /** The organiser's coach plan, where seats are moved and held back. */
+  const [seatPlan, setSeatPlan] = useState(false);
 
   const buses = bookings.busesOf(event?.registration);
   /*
@@ -405,6 +408,10 @@ export function BookingsSheet({
       const seatsByBooking: Record<string, number[]> = {};
       if (event) {
         for (const seat of await seating.tripSeats(event.id)) {
+          // A seat held back belongs to no booking, so it keys nothing. It is
+          // still OCCUPIED on the coach - the driver's sheet just has no line
+          // to print it against, since every line here is a passenger.
+          if (seating.isReserved(seat)) continue;
           (seatsByBooking[seat.registrationId] ??= []).push(seat.seat);
         }
       }
@@ -578,6 +585,18 @@ export function BookingsSheet({
                     Beside them rather than inside each, because it is one
                     answer governing both and a chooser repeated on every
                     export button is the same question asked twice. */}
+                {/* The plan itself, where a seat is moved or held back.
+                    Beside the manifests because those are what it ends up
+                    on: the sheet the driver is handed is this plan printed. */}
+                {mayEditEvent || isAdmin ? (
+                  <Button
+                    label={t('event.coachSeats')}
+                    icon="grid-outline"
+                    size="sm"
+                    variant="outline"
+                    onPress={() => setSeatPlan(true)}
+                  />
+                ) : null}
                 <ChipGroup
                   options={[
                     { label: t('event.manifestLangBoth'), value: 'both' },
@@ -997,6 +1016,20 @@ export function BookingsSheet({
           ))
         )}
       </FormSheet>
+
+      <CoachSeatManager
+        event={event}
+        rows={rows}
+        user={user}
+        visible={seatPlan}
+        onClose={() => {
+          setSeatPlan(false);
+          // A seat moved or cleared changes nothing on this list, but a seat
+          // assigned to a booking does - and the organiser's next act is
+          // usually to print the manifest from it.
+          void reload();
+        }}
+      />
 
       <DoorScanner
         event={event}

@@ -190,3 +190,146 @@ export function coachRows(perCoach: number, across = 4): number[][] {
   }
   return rows;
 }
+
+/**
+ * Whether a seat is held back rather than held by somebody.
+ *
+ * Asks whether there is a BOOKING, not whether a flag was set. The flag is a
+ * label an organiser writes; the absence of a booking is the fact. Reading the
+ * flag instead would let a stray `reserved: true` on a real traveller's seat
+ * make that traveller vanish from the plan.
+ */
+export function isReserved(seat: EventBusSeat): boolean {
+  return !seat.registrationId;
+}
+
+/**
+ * Who is in this seat, for the organiser's plan only.
+ *
+ * The travellers' plan deliberately cannot answer this - a seat carries no
+ * name, and a member reading these documents learns a uid at most. An
+ * organiser already holds the whole booking list, so the name comes from
+ * joining the two here rather than from anything stored on the seat.
+ */
+export function holderOf(
+  seat: EventBusSeat,
+  rows: EventRegistration[]
+): EventRegistration | null {
+  return rows.find((row) => row.id === seat.registrationId) ?? null;
+}
+
+/**
+ * Holds a seat back, with no booking in it.
+ *
+ * The admin's own uid goes on it, which keeps the invariant every other
+ * collection here holds to: a document's `userId` is the account that wrote
+ * it. It is also what stops a member deleting the reservation - the delete
+ * rule lets somebody remove their OWN seat, and this one is not theirs.
+ */
+export async function reserveSeat(
+  event: CalendarEvent,
+  bus: string,
+  seat: number,
+  admin: AppUser,
+  note?: string | null
+): Promise<void> {
+  await writeSeat(event, bus, seat, admin, { registrationId: '', reserved: true, note });
+}
+
+/**
+ * Puts a booking in a seat, on an organiser's say-so.
+ *
+ * Separate from `takeSeat` because almost nothing it checks applies: there is
+ * no "your own booking" to test, and an organiser seating a family that has
+ * not chosen for itself is the ordinary case rather than an exception.
+ *
+ * What it does NOT do is move somebody aside. A seat that is occupied is
+ * refused here even though the rules would permit the write - an organiser
+ * holds `update`, so a careless overwrite would silently take a seat from a
+ * family that chose it, with nothing anywhere to say it happened.
+ */
+export async function assignSeat(
+  event: CalendarEvent,
+  bus: string,
+  seat: number,
+  registration: EventRegistration,
+  admin: AppUser,
+  taken: EventBusSeat[]
+): Promise<void> {
+  if (taken.some((row) => row.bus === bus && row.seat === seat)) {
+    throw new AppError('event.seatTaken', 'already-exists');
+  }
+  await writeSeat(event, bus, seat, admin, {
+    registrationId: registration.id,
+    // The TRAVELLER's account, not the organiser's: this seat is theirs, and
+    // the delete rule must let them give it back without asking.
+    forUserId: registration.userId,
+  });
+}
+
+/**
+ * Moves one seat to another, new seat first.
+ *
+ * In that order on purpose. Deleting first and then failing to create would
+ * leave a family with one seat fewer than they booked and nothing on screen
+ * saying why; creating first means the worst case is a seat held twice, which
+ * an organiser can see and clear.
+ */
+export async function moveSeat(
+  event: CalendarEvent,
+  from: EventBusSeat,
+  toBus: string,
+  toSeat: number,
+  admin: AppUser,
+  taken: EventBusSeat[]
+): Promise<void> {
+  if (taken.some((row) => row.bus === toBus && row.seat === toSeat)) {
+    throw new AppError('event.seatTaken', 'already-exists');
+  }
+  await writeSeat(event, toBus, toSeat, admin, {
+    registrationId: from.registrationId,
+    reserved: isReserved(from) ? true : undefined,
+    note: from.note ?? undefined,
+    forUserId: isReserved(from) ? undefined : from.userId,
+  });
+  await releaseSeat(from);
+}
+
+/** The one write every organiser action goes through. */
+async function writeSeat(
+  event: CalendarEvent,
+  bus: string,
+  seat: number,
+  admin: AppUser,
+  what: {
+    registrationId: string;
+    reserved?: boolean;
+    note?: string | null;
+    /** Whose seat it is, where that is not the organiser writing it. */
+    forUserId?: string;
+  }
+): Promise<void> {
+  const perCoach = busSeatsOf(event.registration);
+  if (!Number.isInteger(seat) || seat < 1 || seat > perCoach) {
+    throw new AppError('event.seatOutOfRange', 'invalid-argument');
+  }
+  if (!busesOf(event.registration).includes(bus)) {
+    throw new AppError('event.seatsNoCoaches', 'invalid-argument');
+  }
+  await setDocById<Record<string, unknown>>(
+    COLLECTIONS.eventBusSeats,
+    seatId(event.id, bus, seat),
+    {
+      eventId: event.id,
+      bus,
+      seat,
+      registrationId: what.registrationId,
+      userId: what.forUserId ?? admin.uid,
+      ...(what.reserved ? { reserved: true } : {}),
+      ...(what.note?.trim() ? { note: what.note.trim() } : {}),
+    },
+    { actorId: admin.uid },
+    false
+  );
+  forgetCollection(COLLECTIONS.eventBusSeats);
+}
