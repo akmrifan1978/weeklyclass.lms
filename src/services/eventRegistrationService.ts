@@ -2045,6 +2045,36 @@ export async function deleteAllForEvent(
 }
 
 /**
+ * Whether this booking still holds the places it asked for.
+ *
+ * THE ONE RULE EVERY REPORT SHARES. A cancelled booking and one still waiting
+ * to be approved stay on the screen deliberately - an organiser asks who was
+ * turned away and who is still waiting, and that question has nowhere else to
+ * be asked - but neither is coming. Counting them tells the caterer to cook
+ * for people who will not arrive, the treasurer to chase a contribution
+ * nobody owes, and the committee a number that is not the number.
+ *
+ * `awaitingPayment` DOES hold a place: approval granted it and the place is
+ * being kept. What is outstanding there is the money, and the report has a
+ * column for exactly that.
+ */
+export function holdsAPlace(row: EventRegistration): boolean {
+  return row.status === 'confirmed' || row.status === 'awaitingPayment';
+}
+
+/**
+ * The rows a report is made of, in the order they were given.
+ *
+ * Applied both here and inside each report, which is deliberate rather than
+ * careless: the screen needs the filtered count for its own guard and its
+ * "exported N" message, and a report must not depend on having been handed a
+ * list somebody remembered to filter.
+ */
+export function forReports(rows: EventRegistration[]): EventRegistration[] {
+  return rows.filter(holdsAPlace);
+}
+
+/**
  * The bookings as CSV, for Excel.
  *
  * CSV rather than a real .xlsx because Excel opens it natively and it needs no
@@ -2064,8 +2094,10 @@ export function toCsv(
    */
   hideAmountFor?: (row: EventRegistration) => boolean
 ): string {
+  // Cancelled and not-yet-approved bookings are left out: see `holdsAPlace`.
+  const counted = forReports(rows);
   const hidden = (row: EventRegistration) => hideAmountFor?.(row) === true;
-  const hideAll = rows.length > 0 && rows.every(hidden);
+  const hideAll = counted.length > 0 && counted.every(hidden);
 
   // One row per PERSON, not per booking. An organiser printing a list at the
   // door needs every name; a row saying "Rifan, 4 seats" makes them ask who the
@@ -2114,7 +2146,7 @@ export function toCsv(
   const escape = (value: unknown): string =>
     `"${String(value ?? '').replace(/"/g, '""')}"`;
 
-  const lines = rows.flatMap((row) => {
+  const lines = counted.flatMap((row) => {
     // A booking made before participants were recorded has none; it still needs
     // a row, so it contributes one line naming the booker alone.
     const people: EventParticipant[] = row.participants?.length
@@ -2573,9 +2605,7 @@ function manifestModel(
 } {
   // Only parties that are actually travelling. A cancelled booking on a coach
   // manifest is a name the driver calls out to nobody.
-  const travelling = rows.filter(
-    (row) => row.status === 'confirmed' || row.status === 'awaitingPayment'
-  );
+  const travelling = forReports(rows);
   const ordered = [...travelling].sort(
     (a, b) =>
       (a.serial ?? Number.MAX_SAFE_INTEGER) - (b.serial ?? Number.MAX_SAFE_INTEGER)
@@ -2932,11 +2962,17 @@ function summaryModel(
   standing: string;
   /** Whether this event asks for travel papers at all. */
   travel: boolean;
+  /** How many bookings this report refused to count, and why it says so. */
+  leftOut: number;
 } {
+  // Cancelled and not-yet-approved bookings first: see `holdsAPlace`.
+  const counted = forReports(rows);
+  const leftOut = rows.length - counted.length;
+
   // Numbered bookings in order, then any still without a number. A booking
   // made before numbering existed holds seats like any other, so leaving it
   // off would put the report's total at odds with the door's.
-  const ordered = [...rows].sort(
+  const ordered = [...counted].sort(
     (a, b) =>
       (a.serial ?? Number.MAX_SAFE_INTEGER) - (b.serial ?? Number.MAX_SAFE_INTEGER)
   );
@@ -3016,10 +3052,16 @@ function summaryModel(
     subtitle: [when, event?.startTime, event?.venue ?? event?.location]
       .filter(Boolean)
       .join(' \u00b7 '),
+    leftOut,
+    // What was left out is PRINTED, not merely left out. A reader who counts
+    // sixty-eight bookings on the screen and finds sixty-five here must be
+    // able to see why on the report itself, or the report is the thing they
+    // stop trusting.
     standing: [
       `${lines.length} bookings`,
       `${seats} participants`,
       ...(capacity ? [`${capacity} seats capacity`] : []),
+      ...(leftOut > 0 ? [`${leftOut} cancelled or unapproved, not counted`] : []),
     ].join(' \u00b7 '),
     travel: Boolean(
       event?.registration?.referenceLabel ||

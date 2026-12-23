@@ -219,12 +219,15 @@ export function EventsScreen({
           .filter((e) => e.registration && bookings.hidesAmount(e.registration))
           .map((e) => e.id)
       );
-      const rows = await bookings
+      const everything = await bookings
         .listRegistrations({ pageSize: 1000 })
         .then((p) => p.items);
+      // The same rule every report follows: cancelled and not-yet-approved
+      // bookings are not people who are coming.
+      const rows = bookings.forReports(everything);
 
       if (rows.length === 0) {
-        toast.error(t('event.noAttendees'));
+        toast.error(t(everything.length === 0 ? 'event.noAttendees' : 'event.noneApproved'));
         return;
       }
 
