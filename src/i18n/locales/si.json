@@ -1678,7 +1678,9 @@
     "gapIqama": "{{count}} traveller(s) with no Iqama number",
     "gapNusuk": "{{count}} traveller(s) with no Nusuk permit number",
     "gapNationality": "{{count}} traveller(s) with no nationality on their account",
-    "gapSeat": "{{count}} booking(s) with no seat chosen"
+    "gapSeat": "{{count}} booking(s) with no seat chosen",
+    "gapNeverAsksId": "The Iqama column cannot fill: this event asks nobody for an ID number. Set \"ID number for each participant\" when you edit the event.",
+    "gapNeverAsksPermit": "The Nusuk column cannot fill: this event asks nobody for a permit number. Set \"Permit number for each participant\" when you edit the event."
   },
   "notes": {
     "new": "නව සටහන",

@@ -469,12 +469,17 @@ export function BookingsSheet({
         reportRows,
         extras.index,
         extras.nationalityByBooking,
-        extras.seatsByBooking
+        extras.seatsByBooking,
+        event
       );
       const found: string[] = [];
       if (gaps.mobile) found.push(t('event.gapMobile', { count: gaps.mobile }));
-      if (gaps.iqama) found.push(t('event.gapIqama', { count: gaps.iqama }));
-      if (gaps.nusuk) found.push(t('event.gapNusuk', { count: gaps.nusuk }));
+      // Never asked comes FIRST and names the fix, because it is the one an
+      // organiser can do nothing about by chasing a traveller.
+      if (gaps.neverAsksId) found.push(t('event.gapNeverAsksId'));
+      else if (gaps.iqama) found.push(t('event.gapIqama', { count: gaps.iqama }));
+      if (gaps.neverAsksPermit) found.push(t('event.gapNeverAsksPermit'));
+      else if (gaps.nusuk) found.push(t('event.gapNusuk', { count: gaps.nusuk }));
       if (gaps.nationality) found.push(t('event.gapNationality', { count: gaps.nationality }));
       if (gaps.seat) found.push(t('event.gapSeat', { count: gaps.seat }));
       setManifestGaps(found);
