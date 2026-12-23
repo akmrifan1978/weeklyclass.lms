@@ -192,6 +192,16 @@ export function EventsScreen({
         lines.push(t('event.booked'));
       }
 
+      /*
+       * Said when the request is MADE, not only when it is looked at.
+       *
+       * This dialog is already the pending one - its title says so
+       * unconditionally - because every booking waits for an organiser while
+       * approval is required. Should that ever be switched off, the title and
+       * this note stop being true together, and want fixing together.
+       */
+      lines.push(t('event.awaitingDecisionNote'));
+
       lines.push(t('event.jazakallah'));
       setConfirmed({ title: booking.title, lines });
       setBooking(null);
@@ -411,9 +421,20 @@ export function EventsScreen({
                               : t('event.paidAwaitingTicket')}
                         </Text>
                         ) : (
-                          <Text style={styles.awaiting}>
-                            {t('event.awaitingDecision', { seats: mine.seats })}
-                          </Text>
+                          /* What is being waited ON, not merely who is being
+                             waited for. "Waiting for the organiser" reads as a
+                             formality that will come good; the honest answer is
+                             that a place may not exist, and somebody who learns
+                             that only when they are declined has been let down
+                             twice. */
+                          <View style={styles.awaitingBlock}>
+                            <Text style={styles.awaiting}>
+                              {t('event.awaitingDecision', { seats: mine.seats })}
+                            </Text>
+                            <Text style={styles.awaitingNote}>
+                              {t('event.awaitingDecisionNote')}
+                            </Text>
+                          </View>
                         )}
                       </>
                     ) : blocked ? (
@@ -535,6 +556,11 @@ const styles = StyleSheet.create({
   toolbar: { flexDirection: 'row', justifyContent: 'flex-end', marginBottom: spacing.md },
   booked: { fontSize: fontSize.sm, color: colors.success, fontWeight: '600' },
   awaiting: { fontSize: fontSize.sm, color: colors.warning, fontWeight: '600' },
+  // The block keeps the note with the line it belongs to when the card's
+  // actions wrap, rather than letting a stray sentence drift under a button.
+  awaitingBlock: { gap: 2, flexShrink: 1 },
+  // Quieter than the line above it: a caveat, not a second headline.
+  awaitingNote: { fontSize: fontSize.xs, color: colors.textMuted, lineHeight: 16 },
   // A quiet pill, not a chip in the event's colours: it sits beside buttons
   // and a warning line, and it must not compete with either.
   serialTag: {
