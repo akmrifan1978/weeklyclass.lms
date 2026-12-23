@@ -17,7 +17,7 @@ import type { EventRegistration } from '@/types';
  * be tested without a database.
  */
 
-export type PaymentState = 'unpaid' | 'partial' | 'paid' | 'refunded';
+export type PaymentState = 'free' | 'unpaid' | 'partial' | 'paid' | 'refunded';
 
 /** Money received on this booking, before anything was handed back. */
 export function receivedOn(registration: EventRegistration): number {
@@ -41,11 +41,31 @@ export function outstandingOn(registration: EventRegistration): number {
   return Math.max(0, (Number(registration.amount) || 0) - receivedOn(registration));
 }
 
+/**
+ * What this booking owes and what has arrived against it.
+ *
+ * NOTHING OWED IS NOT THE SAME AS NOTHING PAID, and the two used to come back
+ * identical. A free place - a trip that charges nothing, a visitor signed in at
+ * the door, a party admitted on a promo code - received zero of an asked-for
+ * zero, and was reported as UNPAID. The holder's own ticket then said "0 SAR"
+ * and "Unpaid" one beside the other, which reads as a debt somebody has not
+ * settled, on a ticket that is in fact completely in order.
+ *
+ * `confirmed` is what separates the two cases, and it is the honest signal
+ * rather than a convenient one: a booking on an event that asks for a
+ * contribution WITHOUT naming a figure also carries an amount of zero, and that
+ * one genuinely is waiting on money. Such a booking is never confirmed outright
+ * - it is held at `awaitingPayment` until somebody records what was given - so
+ * a zero on a confirmed booking is a zero nobody is waiting for.
+ */
 export function paymentStateOf(registration: EventRegistration): PaymentState {
   if (refundedOn(registration) > 0) return 'refunded';
   const received = receivedOn(registration);
-  if (received <= 0) return 'unpaid';
-  return received >= (Number(registration.amount) || 0) ? 'paid' : 'partial';
+  const asked = Number(registration.amount) || 0;
+  if (received <= 0) {
+    return asked <= 0 && registration.status === 'confirmed' ? 'free' : 'unpaid';
+  }
+  return received >= asked ? 'paid' : 'partial';
 }
 
 /**

@@ -1641,7 +1641,11 @@
     "rejectFullPreset": "All slots are full",
     "rejectFullReason": "Sorry for the inconvenience, all the slots are full.",
     "capacityVsCoaches": "Your coaches hold {{places}}. This limit does not match them.",
-    "capacityUseCoaches": "Set the limit to {{places}} — what the coaches hold"
+    "capacityUseCoaches": "Set the limit to {{places}} — what the coaches hold",
+    "freeOfCharge": "Free",
+    "seatNumbers": "Seat {{seats}}",
+    "manifestLangBoth": "Both",
+    "manifestLangEn": "English"
   },
   "notes": {
     "new": "ملاحظة جديدة",
