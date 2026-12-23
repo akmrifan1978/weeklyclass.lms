@@ -1436,6 +1436,7 @@
     "manifestPdf": "Manifest PDF",
     "exported": "{{count}} பதிவுகள் ஏற்றுமதி செய்யப்பட்டன.",
     "noAttendees": "இன்னும் யாரும் பதிவு செய்யவில்லை.",
+    "noneApproved": "No approved bookings to put in a report.",
     "addVisitor": "Add visitor",
     "visitor": "Visitor",
     "visitorAdded": "Visitor added, free of charge.",

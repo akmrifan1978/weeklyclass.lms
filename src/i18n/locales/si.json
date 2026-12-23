@@ -1436,6 +1436,7 @@
     "manifestPdf": "Manifest PDF",
     "exported": "වෙන් කිරීම් {{count}} ක් නිර්යාත විය.",
     "noAttendees": "තවම කිසිවෙකු වෙන් කර නැත.",
+    "noneApproved": "No approved bookings to put in a report.",
     "addVisitor": "Add visitor",
     "visitor": "Visitor",
     "visitorAdded": "Visitor added, free of charge.",

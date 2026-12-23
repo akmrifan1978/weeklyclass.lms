@@ -276,8 +276,8 @@ export function BookingsSheet({
   };
 
   const exportSheet = async () => {
-    if (rows.length === 0) {
-      toast.error(t('event.noAttendees'));
+    if (reportRows.length === 0) {
+      toast.error(t(rows.length === 0 ? 'event.noAttendees' : 'event.noneApproved'));
       return;
     }
     try {
@@ -286,9 +286,9 @@ export function BookingsSheet({
         // The sheet follows the screen: an event that keeps its
         // contribution private does not hand the figures out in a
         // spreadsheet either.
-        bookings.toCsv(rows, () => !showAmounts)
+        bookings.toCsv(reportRows, () => !showAmounts)
       );
-      toast.success(t('event.exported', { count: rows.length }));
+      toast.success(t('event.exported', { count: reportRows.length }));
     } catch (err) {
       toast.error(friendlyMessage(err, t));
     }
@@ -316,7 +316,11 @@ export function BookingsSheet({
   const loadIdNumbers = async (): Promise<bookings.IdNumberIndex | undefined> => {
     if (!asksPapers) return undefined;
     const found = await Promise.all(
-      rows.map(async (row) => [row.id, (await bookings.idNumbersFor(row.id))?.entries ?? []] as const)
+      // The reported rows only. One read per booking, and a cancelled booking's
+      // permit numbers are a read spent on a line that will not be printed.
+      reportRows.map(
+        async (row) => [row.id, (await bookings.idNumbersFor(row.id))?.entries ?? []] as const
+      )
     );
     const index: bookings.IdNumberIndex = {};
     for (const [id, entries] of found) if (entries.length > 0) index[id] = entries;
@@ -324,8 +328,8 @@ export function BookingsSheet({
   };
 
   const exportSummary = async () => {
-    if (rows.length === 0) {
-      toast.error(t('event.noAttendees'));
+    if (reportRows.length === 0) {
+      toast.error(t(rows.length === 0 ? 'event.noAttendees' : 'event.noneApproved'));
       return;
     }
     try {
@@ -333,10 +337,10 @@ export function BookingsSheet({
         safeFilename(`${event?.title ?? 'event'}-summary`, 'xls'),
         // Figures for the organiser, not for whoever is handed this screen to
         // work the door. The same line the delete-everything button draws.
-        bookings.toSummarySheet(rows, event, isAdmin, await loadIdNumbers()),
+        bookings.toSummarySheet(reportRows, event, isAdmin, await loadIdNumbers()),
         'application/vnd.ms-excel;charset=utf-8;'
       );
-      toast.success(t('event.exported', { count: rows.length }));
+      toast.success(t('event.exported', { count: reportRows.length }));
     } catch (err) {
       toast.error(friendlyMessage(err, t));
     }
@@ -349,14 +353,14 @@ export function BookingsSheet({
    * appearing behind it would be read after the fact as "already saved".
    */
   const exportPdf = async () => {
-    if (rows.length === 0) {
-      toast.error(t('event.noAttendees'));
+    if (reportRows.length === 0) {
+      toast.error(t(rows.length === 0 ? 'event.noAttendees' : 'event.noneApproved'));
       return;
     }
     try {
       await printDocument(
         safeFilename(`${event?.title ?? 'event'}-summary`, 'html'),
-        bookings.toPrintableReport(rows, event, isAdmin, await loadIdNumbers())
+        bookings.toPrintableReport(reportRows, event, isAdmin, await loadIdNumbers())
       );
     } catch (err) {
       toast.error(friendlyMessage(err, t));
@@ -372,8 +376,8 @@ export function BookingsSheet({
    * travelling on.
    */
   const exportManifest = async (onPaper: boolean) => {
-    if (rows.length === 0) {
-      toast.error(t('event.noAttendees'));
+    if (reportRows.length === 0) {
+      toast.error(t(rows.length === 0 ? 'event.noAttendees' : 'event.noneApproved'));
       return;
     }
     try {
@@ -381,16 +385,16 @@ export function BookingsSheet({
       if (onPaper) {
         await printDocument(
           safeFilename(`${event?.title ?? 'event'}-manifest`, 'html'),
-          bookings.toPrintableManifest(rows, event, index)
+          bookings.toPrintableManifest(reportRows, event, index)
         );
         return;
       }
       await saveTextFile(
         safeFilename(`${event?.title ?? 'event'}-manifest`, 'xls'),
-        bookings.toBusManifest(rows, event, index),
+        bookings.toBusManifest(reportRows, event, index),
         'application/vnd.ms-excel;charset=utf-8;'
       );
-      toast.success(t('event.exported', { count: rows.length }));
+      toast.success(t('event.exported', { count: reportRows.length }));
     } catch (err) {
       toast.error(friendlyMessage(err, t));
     }
@@ -409,6 +413,18 @@ export function BookingsSheet({
     0
   );
   const inside = bookings.arrivedCount(rows);
+
+  /**
+   * What goes in a report: the approved bookings, and nothing else.
+   *
+   * The SCREEN still shows everything - a refused booking is something an
+   * organiser acts on, and a report is not where that is done. But a sheet
+   * taken to a caterer, a treasurer or a committee counts heads, and a head
+   * that cancelled is not one. The reports filter again for themselves; this
+   * is here so the empty-list guard and the "exported N" message tell the
+   * truth about the file that was actually written.
+   */
+  const reportRows = bookings.forReports(rows);
 
   return (
     <>

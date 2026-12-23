@@ -1436,6 +1436,7 @@
     "manifestPdf": "Manifest PDF",
     "exported": "Exported {{count}} booking(s).",
     "noAttendees": "Nobody has booked yet.",
+    "noneApproved": "No approved bookings to put in a report.",
     "addVisitor": "Add visitor",
     "visitor": "Visitor",
     "visitorAdded": "Visitor added, free of charge.",
