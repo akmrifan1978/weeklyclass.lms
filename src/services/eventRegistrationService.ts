@@ -2550,14 +2550,42 @@ export type IdNumberIndex = Record<
  * Counted in LINES, the way the sheet is read, except the mobile and the
  * seats, which belong to a booking: a family shares a phone number, and a
  * block of seats is the party's rather than any one person's.
+ *
+ * A column NOBODY WAS EVER ASKED TO FILL is reported as its own thing, not as
+ * a tally of people who failed to answer. The Umrah manifest printed an empty
+ * Iqama column and the honest-looking reading - one traveller has not given
+ * their number - was wrong in a way that sends an organiser chasing the
+ * traveller. The event does not ask. Nobody can answer. Those are different
+ * problems with different fixes, and a count cannot tell them apart.
  */
 export function manifestGaps(
   rows: EventRegistration[],
   idNumbers?: IdNumberIndex,
   nationalityByBooking?: Record<string, string>,
-  seatsByBooking?: Record<string, number[]>
-): { mobile: number; iqama: number; nusuk: number; nationality: number; seat: number } {
-  const gaps = { mobile: 0, iqama: 0, nusuk: 0, nationality: 0, seat: 0 };
+  seatsByBooking?: Record<string, number[]>,
+  event?: CalendarEvent | null
+): {
+  mobile: number;
+  iqama: number;
+  nusuk: number;
+  nationality: number;
+  seat: number;
+  /** The event asks for no ID number, so the column cannot be filled by anyone. */
+  neverAsksId: boolean;
+  /** The same for the permit. */
+  neverAsksPermit: boolean;
+} {
+  const neverAsksId = !String(event?.registration?.participantIdLabel ?? '').trim();
+  const neverAsksPermit = !String(event?.registration?.participantPermitLabel ?? '').trim();
+  const gaps = {
+    mobile: 0,
+    iqama: 0,
+    nusuk: 0,
+    nationality: 0,
+    seat: 0,
+    neverAsksId,
+    neverAsksPermit,
+  };
   for (const row of forReports(rows)) {
     const people = row.participants?.length
       ? row.participants
@@ -2567,10 +2595,18 @@ export function manifestGaps(
     if (!(nationalityByBooking?.[row.id] ?? '').trim()) gaps.nationality += people.length;
     for (const person of people) {
       const papers = papersFor(idNumbers, row.id, person.name);
-      if (!papers.idNumber.trim()) gaps.iqama += 1;
+      // Only counted where the question was actually put. Where it was not,
+      // `neverAsksId` says so once instead of once per traveller.
+      if (!neverAsksId && !papers.idNumber.trim()) gaps.iqama += 1;
       // The permit falls back to the booking's reference on the sheet, so it
       // is only a hole when there is no reference either.
-      if (!papers.permitNumber.trim() && !String(row.reference ?? '').trim()) gaps.nusuk += 1;
+      if (
+        !neverAsksPermit &&
+        !papers.permitNumber.trim() &&
+        !String(row.reference ?? '').trim()
+      ) {
+        gaps.nusuk += 1;
+      }
     }
   }
   return gaps;
