@@ -648,7 +648,24 @@ export interface EventBusSeat extends BaseDoc {
   bus: string;
   /** 1-based, as printed on the coach. */
   seat: number;
+  /**
+   * The booking sitting here, or EMPTY on a seat an organiser has held back.
+   *
+   * Empty is what marks a reservation, and it is the field that decides -
+   * `reserved` below is a label on it, not the fact itself. A seat kept for a
+   * guide, for an elder who cannot climb to the back, or simply left free is
+   * a seat with no booking in it, and anything reading these should ask
+   * whether there is a booking rather than whether somebody set a flag.
+   */
   registrationId: string;
+  /**
+   * Why this seat is held back, for the organiser who finds it next month.
+   *
+   * Only on a reservation. A blocked seat with no reason against it is a seat
+   * somebody frees on the morning because nobody remembers what it was for.
+   */
+  reserved?: boolean;
+  note?: string | null;
   /**
    * The account holding this seat. Deliberately the only thing here that points
    * at a person, and it points weakly.
