@@ -159,7 +159,7 @@
     "classIdUnknown": "لا يوجد فصل بهذا الرقم. راجعه مع معلمك.",
     "classIdMatched": "الانضمام إلى {{name}}",
     "mustChangeTitle": "اختر كلمة مرور جديدة",
-    "mustChangeBody": "طلب المشرف من الجميع تعيين كلمة مرور جديدة. لا يمكنك المتابعة قبل ذلك.",
+    "mustChangeBody": "An administrator has asked you to set a new password. Enter the password you are signing in with now as the current one.",
     "currentPassword": "كلمة المرور الحالية",
     "newPassword": "كلمة المرور الجديدة",
     "setNewPassword": "تعيين كلمة المرور",
@@ -184,7 +184,9 @@
     "usernameRule": "10 أرقام بدون رمز الدولة — مثال 0544170199.",
     "accountBlocked": "تم حظر حسابك. يرجى التواصل مع المشرف.",
     "classAutoPicked": "اختير حسب عمرك وجنسك. غيّره إن لم يكن صحيحًا.",
-    "passwordPending": "كلمة مرور جديدة بتاريخ {{time}} — في انتظار التطبيق. القديمة ما زالت تعمل."
+    "passwordPending": "كلمة مرور جديدة بتاريخ {{time}} — في انتظار التطبيق. القديمة ما زالت تعمل.",
+    "passwordNotLiveYet": "Do not give out this password yet",
+    "passwordNotLiveBody": "Set {{time}}. Their OLD password is still the one that works, until the delivery service applies this one. Run the service on your laptop, or wait for the scheduler."
   },
   "validation": {
     "identifierRequired": "أدخل بريدك الإلكتروني أو اسم المستخدم",

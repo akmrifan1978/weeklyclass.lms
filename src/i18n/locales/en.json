@@ -159,7 +159,7 @@
     "classIdUnknown": "No class has that ID. Check it with your teacher.",
     "classIdMatched": "Joining {{name}}",
     "mustChangeTitle": "Choose a new password",
-    "mustChangeBody": "An administrator has asked everyone to set a new password. You cannot continue until you do.",
+    "mustChangeBody": "An administrator has asked you to set a new password. Enter the password you are signing in with now as the current one.",
     "currentPassword": "Current password",
     "newPassword": "New password",
     "setNewPassword": "Set new password",
@@ -184,7 +184,9 @@
     "usernameRule": "10 digits, no country code — for example 0544170199.",
     "accountBlocked": "Your account has been blocked. Please contact your administrator.",
     "classAutoPicked": "Chosen from your age and gender. Change it if it is not right.",
-    "passwordPending": "New password set {{time}} — waiting to be applied. The old one still works."
+    "passwordPending": "New password set {{time}} — waiting to be applied. The old one still works.",
+    "passwordNotLiveYet": "Do not give out this password yet",
+    "passwordNotLiveBody": "Set {{time}}. Their OLD password is still the one that works, until the delivery service applies this one. Run the service on your laptop, or wait for the scheduler."
   },
   "validation": {
     "identifierRequired": "Enter your email or username",
