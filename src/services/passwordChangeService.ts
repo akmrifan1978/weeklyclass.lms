@@ -13,7 +13,7 @@ import { COLLECTIONS } from '@/constants/app';
 import { AppError } from '@/utils/errors';
 import type { AppUser } from '@/types';
 
-import { createDoc } from './firestore';
+import { createDoc, updateDocById } from './firestore';
 import * as audit from './auditService';
 
 /**
@@ -142,6 +142,31 @@ export async function setPassword(
     },
     { actorId: actor.uid }
   );
+
+  // Records that it happened and who did it. Not the password, and not the
+  // ciphertext — an audit log outlives the request it describes.
+  /*
+   * An admin choosing somebody's password LETS THEM IN. It does not hand them
+   * a password and then stop them at a screen demanding they pick another.
+   *
+   * The two used to be independent, and in practice they were pressed
+   * together: set the password, require a change. The student then had to be
+   * told the password AND warned that a second screen would ask for it again
+   * as the "current" one - and nobody was told, so a password that worked
+   * perfectly looked like another failure. Four accounts went round that loop
+   * over three days.
+   *
+   * Requiring a change is still available, as its own button, for the case it
+   * is actually for: a password the admin should not go on knowing. Pressed
+   * AFTER this, it still applies - this clears the flag, it does not forbid
+   * it.
+   *
+   * Swallowed on failure. The password is queued either way, and refusing the
+   * whole thing because a flag would not clear would be the worse outcome.
+   */
+  await updateDocById(COLLECTIONS.users, target.uid, {
+    mustChangePassword: false,
+  }).catch(() => undefined);
 
   // Records that it happened and who did it. Not the password, and not the
   // ciphertext — an audit log outlives the request it describes.

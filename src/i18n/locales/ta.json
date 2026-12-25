@@ -159,7 +159,7 @@
     "classIdUnknown": "அந்த எண்ணுடன் வகுப்பு இல்லை. ஆசிரியரிடம் சரிபார்க்கவும்.",
     "classIdMatched": "{{name}} வகுப்பில் சேர்கிறீர்கள்",
     "mustChangeTitle": "புதிய கடவுச்சொல்லைத் தேர்ந்தெடுங்கள்",
-    "mustChangeBody": "அனைவரும் புதிய கடவுச்சொல்லை அமைக்க நிர்வாகி கேட்டுள்ளார். அதைச் செய்யும் வரை தொடர முடியாது.",
+    "mustChangeBody": "An administrator has asked you to set a new password. Enter the password you are signing in with now as the current one.",
     "currentPassword": "தற்போதைய கடவுச்சொல்",
     "newPassword": "புதிய கடவுச்சொல்",
     "setNewPassword": "புதிய கடவுச்சொல்லை அமை",
@@ -184,7 +184,9 @@
     "usernameRule": "10 இலக்கங்கள், நாட்டுக் குறியீடு இல்லாமல் — உதாரணம் 0544170199.",
     "accountBlocked": "உங்கள் கணக்கு தடுக்கப்பட்டுள்ளது. நிர்வாகியைத் தொடர்பு கொள்ளவும்.",
     "classAutoPicked": "உங்கள் வயது மற்றும் பாலினத்திலிருந்து தேர்ந்தெடுக்கப்பட்டது. சரியில்லை என்றால் மாற்றுங்கள்.",
-    "passwordPending": "புதிய கடவுச்சொல் {{time}} அமைக்கப்பட்டது — இன்னும் பயன்படுத்தப்படவில்லை. பழையது இன்னும் வேலை செய்கிறது."
+    "passwordPending": "புதிய கடவுச்சொல் {{time}} அமைக்கப்பட்டது — இன்னும் பயன்படுத்தப்படவில்லை. பழையது இன்னும் வேலை செய்கிறது.",
+    "passwordNotLiveYet": "Do not give out this password yet",
+    "passwordNotLiveBody": "Set {{time}}. Their OLD password is still the one that works, until the delivery service applies this one. Run the service on your laptop, or wait for the scheduler."
   },
   "validation": {
     "identifierRequired": "மின்னஞ்சல் அல்லது பயனர்பெயரை உள்ளிடவும்",

@@ -159,7 +159,7 @@
     "classIdUnknown": "එම අංකයට පන්තියක් නැත. ගුරුවරයාගෙන් විමසන්න.",
     "classIdMatched": "{{name}} පන්තියට එක් වේ",
     "mustChangeTitle": "නව මුරපදයක් තෝරන්න",
-    "mustChangeBody": "සැමට නව මුරපදයක් සැකසීමට පරිපාලක ඉල්ලා ඇත. එය කරන තුරු ඔබට ඉදිරියට යා නොහැක.",
+    "mustChangeBody": "An administrator has asked you to set a new password. Enter the password you are signing in with now as the current one.",
     "currentPassword": "වත්මන් මුරපදය",
     "newPassword": "නව මුරපදය",
     "setNewPassword": "නව මුරපදය සකසන්න",
@@ -184,7 +184,9 @@
     "usernameRule": "ඉලක්කම් 10ක්, රටේ කේතය නොමැතිව — උදාහරණ 0544170199.",
     "accountBlocked": "ඔබේ ගිණුම අවහිර කර ඇත. කරුණාකර පරිපාලක අමතන්න.",
     "classAutoPicked": "ඔබේ වයස සහ ස්ත්‍රී පුරුෂභාවය අනුව තෝරා ඇත. වැරදි නම් වෙනස් කරන්න.",
-    "passwordPending": "නව මුරපදය {{time}} සකසා ඇත — තවම යොදා නැත. පැරණිය තවමත් ක්‍රියා කරයි."
+    "passwordPending": "නව මුරපදය {{time}} සකසා ඇත — තවම යොදා නැත. පැරණිය තවමත් ක්‍රියා කරයි.",
+    "passwordNotLiveYet": "Do not give out this password yet",
+    "passwordNotLiveBody": "Set {{time}}. Their OLD password is still the one that works, until the delivery service applies this one. Run the service on your laptop, or wait for the scheduler."
   },
   "validation": {
     "identifierRequired": "විද්‍යුත් තැපෑල හෝ පරිශීලක නාමය ඇතුළත් කරන්න",

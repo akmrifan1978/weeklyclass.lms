@@ -425,6 +425,28 @@ export function UserManager({
               </View>
             </View>
 
+            {/* ABOVE EVERYTHING, because this is the one fact that makes an
+                admin tell a student the wrong thing.
+
+                It was a line among fourteen detail rows, and it was read past:
+                four accounts had their password set twelve times over three
+                days, each attempt looking like a failure because the student
+                was given a password that was not live yet. A warning that has
+                to be hunted for is not a warning. */}
+            {pendingPassword ? (
+              <View style={styles.pendingPassword}>
+                <Ionicons name="time-outline" size={18} color={colors.warning} />
+                <View style={styles.pendingText}>
+                  <Text style={styles.pendingTitle}>{t('auth.passwordNotLiveYet')}</Text>
+                  <Text style={styles.pendingBody}>
+                    {t('auth.passwordNotLiveBody', {
+                      time: formatDateTime(pendingPassword, language),
+                    })}
+                  </Text>
+                </View>
+              </View>
+            ) : null}
+
             <Card>
               <DetailRow label={t('auth.email')} value={selected.email} icon="mail-outline" />
               <Divider />
@@ -1094,7 +1116,9 @@ function UserForm({
         // that then failed to save.
         if (newPassword) {
           await setPassword(existing, newPassword, actor);
-          toast.success(t('auth.passwordQueued'));
+          // Not a success toast. It saved, and the thing the admin is about to
+          // do - read the password out to the student - will not work yet.
+          toast.show(t('auth.passwordQueued'), 'info');
         } else {
           toast.success(t('profile.profileUpdated'));
         }
@@ -1408,6 +1432,25 @@ const styles = StyleSheet.create({
   row: { flexDirection: 'row', alignItems: 'center', gap: spacing.md },
   rowTitle: { fontSize: fontSize.md, fontWeight: fontWeight.semibold, color: colors.text },
   rowMeta: { fontSize: fontSize.xs, color: colors.textMuted, marginTop: 2 },
+  pendingPassword: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    gap: spacing.sm,
+    padding: spacing.md,
+    marginBottom: spacing.md,
+    borderRadius: radius.md,
+    backgroundColor: `${colors.warning}1A`,
+    borderWidth: 1,
+    borderColor: `${colors.warning}55`,
+  },
+  pendingText: { flex: 1 },
+  pendingTitle: {
+    fontSize: fontSize.sm,
+    fontWeight: fontWeight.semibold,
+    color: colors.text,
+    marginBottom: 2,
+  },
+  pendingBody: { fontSize: fontSize.xs, color: colors.textMuted },
   // Existing warning token: this is something to attend to, not an error.
   rowNoClass: { fontSize: fontSize.xs, color: colors.warning, fontWeight: fontWeight.semibold, marginTop: 2 },
   rowEnd: { alignItems: 'flex-end', gap: spacing.sm },
