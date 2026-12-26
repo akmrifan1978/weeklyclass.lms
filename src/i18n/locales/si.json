@@ -2148,7 +2148,11 @@
     "reportBudgetHint": "කාණ්ඩයක් බැගින්, සැලසුම් කළේ සහ වැය වූයේ.",
     "reportIncome": "ආදායම් හා වියදම්",
     "reportIncomeHint": "ඇතුළු වූ හා පිටවූ සියල්ල, පුද්ගල ගණන් සහ සෑම ඇතුළත් කිරීමක්ම.",
-    "manageBookingsHint": "වෙන් කර ඇත්තේ කවුරුන්දැයි බැලීමට, අනුමත කිරීමට හෝ ප්‍රතික්ෂේප කිරීමට සහ ගෙවීම් සටහන් කිරීමට ඉහත \"වෙන් කිරීම්\" ඔබන්න."
+    "manageBookingsHint": "වෙන් කර ඇත්තේ කවුරුන්දැයි බැලීමට, අනුමත කිරීමට හෝ ප්‍රතික්ෂේප කිරීමට සහ ගෙවීම් සටහන් කිරීමට ඉහත \"වෙන් කිරීම්\" ඔබන්න.",
+    "reportIncomeExcel": "Income and expenses (Excel)",
+    "reportIncomeExcelHint": "Formatted spreadsheet, with the list of who has not paid.",
+    "reportIncomePdf": "Income and expenses (PDF)",
+    "reportIncomePdfHint": "A page to print or hand to the committee, with who has not paid."
   },
   "promo": {
     "title": "වට්ටම් කේත",

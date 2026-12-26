@@ -1,5 +1,5 @@
 import { COLLECTIONS } from '@/constants/app';
-import { money, netReceivedOn, refundedOn } from '@/utils/bookingMoney';
+import { money, netReceivedOn, outstandingOn, refundedOn } from '@/utils/bookingMoney';
 import type { AppUser, EventFinanceEntry, EventRegistration } from '@/types';
 import { createDoc, listAll, softDelete, updateDocById } from './firestore';
 import * as audit from './auditService';
@@ -140,6 +140,14 @@ export async function detailsFor(
   entries: EventFinanceEntry[];
   /** What was planned to happen. */
   budget: EventFinanceEntry[];
+  /**
+   * The bookings these totals were worked out from.
+   *
+   * They were read and thrown away, which left "still outstanding" as a single
+   * figure with no way to ask the only question that follows it: WHO. Handing
+   * them back costs nothing - the read already happened.
+   */
+  bookings: EventRegistration[];
 }> {
   const [bookings, all] = await Promise.all([
     listAll<EventRegistration>(COLLECTIONS.eventRegistrations, {
@@ -153,7 +161,52 @@ export async function detailsFor(
     totals: summarise(bookings, all, fallbackCurrency),
     entries: all.filter((entry) => entry.planned !== true),
     budget: all.filter((entry) => entry.planned === true),
+    bookings,
   };
+}
+
+/**
+ * Who booked a place and has not paid for it.
+ *
+ * "Still outstanding: 5,360" is a number an organiser can do nothing with. The
+ * question underneath it is always who, and until now the accounts could not
+ * answer it - the bookings were read, added up and discarded.
+ *
+ * CANCELLED AND DECLINED BOOKINGS ARE NOT DEBTS. They hold no seat and owe
+ * nothing, and listing them as arrears would have the centre chasing people
+ * who are not coming. A part payment counts: somebody who paid 100 of 245 owes
+ * 145, not 245, and appears here for the 145.
+ *
+ * Largest debt first, because that is the order an organiser works in.
+ */
+export function unpaidRows(
+  bookings: EventRegistration[]
+): {
+  name: string;
+  mobile: string;
+  serial: number | null;
+  seats: number;
+  status: string;
+  due: number;
+  received: number;
+  outstanding: number;
+  currency: string;
+}[] {
+  return bookings
+    .filter((row) => row.status !== 'cancelled' && row.status !== 'rejected')
+    .map((row) => ({
+      name: row.userName ?? '',
+      mobile: row.userMobile ?? '',
+      serial: row.serial ?? null,
+      seats: Number(row.seats) || 0,
+      status: row.status,
+      due: money(Number(row.amount) || 0),
+      received: money(netReceivedOn(row)),
+      outstanding: money(outstandingOn(row)),
+      currency: row.currency ?? 'SAR',
+    }))
+    .filter((row) => row.outstanding > 0)
+    .sort((a, b) => b.outstanding - a.outstanding || a.name.localeCompare(b.name));
 }
 
 /** Just the figures, for the list of events. */
@@ -345,15 +398,252 @@ export function budgetReportCsv(
  * and then each entry behind them. This is the one handed to somebody who asks
  * where the money went.
  */
+function escHtml(value: unknown): string {
+  return String(value ?? '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;');
+}
+
+/** The figures every form of this report shows, worked out once. */
+function incomeExpenseModel(
+  totals: EventTotals,
+  entries: EventFinanceEntry[],
+  bookings: EventRegistration[]
+): {
+  outstanding: number;
+  income: number;
+  categories: { name: string; amount: number }[];
+  unpaid: ReturnType<typeof unpaidRows>;
+  chased: number;
+} {
+  const unpaid = unpaidRows(bookings);
+  return {
+    outstanding: money(totals.bookedDue - totals.bookedReceived),
+    income: money(totals.bookedReceived + totals.otherIncome),
+    categories: categoriesIn(entries)
+      .map((name) => ({ name, amount: totalFor(entries, 'expense', name) }))
+      .filter((c) => c.amount > 0),
+    unpaid,
+    chased: unpaid.reduce((sum, row) => sum + row.outstanding, 0),
+  };
+}
+
+/**
+ * The same report as a spreadsheet Excel opens formatted, rather than as
+ * comma-separated text somebody has to widen every column of.
+ *
+ * Same trick the attendee reports use: Excel and Sheets read an HTML table as
+ * a sheet. The BOM is what keeps Tamil and Arabic from arriving as mojibake,
+ * and `mso-number-format:'\@'` forces the mobile column to text so a number
+ * beginning 05 keeps its zero.
+ */
+export function incomeExpenseXls(
+  eventTitle: string,
+  eventDate: string,
+  totals: EventTotals,
+  entries: EventFinanceEntry[],
+  bookings: EventRegistration[] = []
+): string {
+  const m = incomeExpenseModel(totals, entries, bookings);
+  const NAVY = '#1F5C8B';
+  const head = (text: string, span = 2): string =>
+    `<tr><td colspan="${span}" style="background:${NAVY};color:#FFF;font-weight:700;` +
+    `padding:6px">${escHtml(text)}</td></tr>`;
+  const pair = (label: string, value: unknown, strong = false): string =>
+    `<tr><td style="border:1px solid #B8C9D9;padding:4px 8px${
+      strong ? ';font-weight:700;background:#F2F6FA' : ''
+    }">${escHtml(label)}</td>` +
+    `<td style="border:1px solid #B8C9D9;padding:4px 8px;text-align:right${
+      strong ? ';font-weight:700;background:#F2F6FA' : ''
+    }">${escHtml(value)}</td></tr>`;
+  const text = "mso-number-format:'\\@';";
+
+  return (
+    '\ufeff<html xmlns:x="urn:schemas-microsoft-com:office:excel"><head><meta charset="utf-8" />' +
+    '<!--[if gte mso 9]><xml><x:ExcelWorkbook><x:ExcelWorksheets><x:ExcelWorksheet>' +
+    '<x:Name>Income and expenses</x:Name></x:ExcelWorksheet></x:ExcelWorksheets>' +
+    '</x:ExcelWorkbook></xml><![endif]--></head><body>' +
+    '<table style="border-collapse:collapse;font-family:Calibri,Arial,sans-serif;font-size:11pt">' +
+    '<col style="width:320px" /><col style="width:130px" />' +
+    head('INCOME AND EXPENSES') +
+    pair('Event', eventTitle) +
+    pair('Date', eventDate) +
+    pair('Currency', totals.currency) +
+    pair('Bookings', totals.bookings) +
+    pair('People', totals.participants) +
+    pair('Seats', totals.seats) +
+    head('INCOME') +
+    pair('Due from attendees', totals.bookedDue) +
+    pair('Received from attendees, net of refunds', totals.bookedReceived) +
+    pair('Refunded', totals.refunds) +
+    pair('Still outstanding', m.outstanding) +
+    pair('Other income (donations, sponsorship)', totals.otherIncome) +
+    pair('Total income', m.income, true) +
+    head('EXPENSES BY CATEGORY') +
+    m.categories.map((c) => pair(c.name, c.amount)).join('') +
+    pair('Total expenses', totals.expenses, true) +
+    pair('Net (money actually moved)', totals.net, true) +
+    head('PER PERSON') +
+    pair('Cost per person', totals.costPerPerson) +
+    pair('Needed per person to break even', totals.breakEvenPerPerson) +
+    '</table><br />' +
+    // The question "still outstanding" always raises.
+    '<table style="border-collapse:collapse;font-family:Calibri,Arial,sans-serif;font-size:11pt">' +
+    '<col style="width:60px" /><col style="width:230px" /><col style="width:130px" />' +
+    '<col style="width:70px" /><col style="width:120px" /><col style="width:90px" />' +
+    '<col style="width:90px" /><col style="width:100px" />' +
+    `<tr><td colspan="8" style="background:${NAVY};color:#FFF;font-weight:700;padding:6px">` +
+    `${escHtml(`NOT YET PAID — ${m.unpaid.length} booking(s), ${m.chased} ${totals.currency}`)}` +
+    '</td></tr>' +
+    '<tr>' +
+    ['No.', 'Name', 'Mobile', 'Seats', 'Status', 'Due', 'Received', 'Outstanding']
+      .map(
+        (h) =>
+          `<th style="background:#F2F6FA;border:1px solid #B8C9D9;padding:5px;color:${NAVY}">` +
+          `${escHtml(h)}</th>`
+      )
+      .join('') +
+    '</tr>' +
+    (m.unpaid.length === 0
+      ? '<tr><td colspan="8" style="border:1px solid #B8C9D9;padding:6px">' +
+        'Everybody who booked has paid in full.</td></tr>'
+      : m.unpaid
+          .map((row) => {
+            const cell = (v: unknown, style = ''): string =>
+              `<td style="border:1px solid #B8C9D9;padding:4px 6px;${style}">${escHtml(v)}</td>`;
+            return (
+              '<tr>' +
+              cell(row.serial ?? '', 'text-align:center') +
+              cell(row.name) +
+              cell(row.mobile, text) +
+              cell(row.seats, 'text-align:center') +
+              cell(row.status) +
+              cell(row.due, 'text-align:right') +
+              cell(row.received, 'text-align:right') +
+              cell(row.outstanding, 'text-align:right;font-weight:700') +
+              '</tr>'
+            );
+          })
+          .join('')) +
+    '</table></body></html>'
+  );
+}
+
+/** The same report as a page to print or hand to a committee. */
+export function incomeExpenseDocument(
+  eventTitle: string,
+  eventDate: string,
+  totals: EventTotals,
+  entries: EventFinanceEntry[],
+  bookings: EventRegistration[] = []
+): string {
+  const m = incomeExpenseModel(totals, entries, bookings);
+  const c = totals.currency;
+  const pair = (label: string, value: unknown, strong = false): string =>
+    `<tr${strong ? ' class="s"' : ''}><td>${escHtml(label)}</td>` +
+    `<td class="n">${escHtml(value)}</td></tr>`;
+
+  return (
+    '<!DOCTYPE html><html><head><meta charset="utf-8" />' +
+    `<title>${escHtml(eventTitle)}</title><style>` +
+    '@page{size:A4 portrait;margin:15mm}' +
+    "body{font-family:Calibri,Segoe UI,Arial,sans-serif;font-size:10pt;color:#1A1A1A;margin:0}" +
+    'h1{font-size:16pt;color:#1F5C8B;margin:0 0 2px}' +
+    'p.sub{color:#6B7A8C;margin:0 0 12px;font-size:9pt}' +
+    'h2{font-size:11pt;color:#1F5C8B;margin:14px 0 4px}' +
+    'table{border-collapse:collapse;width:100%;margin-bottom:8px}' +
+    'th,td{border:1px solid #B8C9D9;padding:4px 8px;text-align:left}' +
+    'th{background:#1F5C8B;color:#FFF;font-size:9pt}' +
+    'td.n{text-align:right;white-space:nowrap;font-variant-numeric:tabular-nums}' +
+    'tr.s td{font-weight:700;background:#F2F6FA}' +
+    'tr{break-inside:avoid}' +
+    'p.none{color:#6B7A8C}' +
+    '</style></head><body>' +
+    `<h1>${escHtml(eventTitle)}</h1>` +
+    `<p class="sub">${escHtml(
+      [eventDate, `${totals.bookings} bookings`, `${totals.participants} people`, c]
+        .filter(Boolean)
+        .join('  \u00b7  ')
+    )}</p>` +
+    '<h2>Income</h2><table>' +
+    pair('Due from attendees', totals.bookedDue) +
+    pair('Received, net of refunds', totals.bookedReceived) +
+    pair('Refunded', totals.refunds) +
+    pair('Still outstanding', m.outstanding) +
+    pair('Other income (donations, sponsorship)', totals.otherIncome) +
+    pair('Total income', m.income, true) +
+    '</table>' +
+    '<h2>Expenses</h2><table>' +
+    m.categories.map((x) => pair(x.name, x.amount)).join('') +
+    pair('Total expenses', totals.expenses, true) +
+    '</table>' +
+    '<table>' +
+    pair('Net — money actually moved', totals.net, true) +
+    pair('Cost per person', totals.costPerPerson) +
+    pair('Needed per person to break even', totals.breakEvenPerPerson) +
+    '</table>' +
+    `<h2>Not yet paid \u2014 ${m.unpaid.length} booking(s), ${m.chased} ${escHtml(c)}</h2>` +
+    (m.unpaid.length === 0
+      ? '<p class="none">Everybody who booked has paid in full.</p>'
+      : '<table><tr>' +
+        ['No.', 'Name', 'Mobile', 'Seats', 'Status', 'Due', 'Received', 'Outstanding']
+          .map((h) => `<th>${escHtml(h)}</th>`)
+          .join('') +
+        '</tr>' +
+        m.unpaid
+          .map(
+            (row) =>
+              '<tr>' +
+              `<td class="n">${escHtml(row.serial ?? '')}</td>` +
+              `<td>${escHtml(row.name)}</td>` +
+              `<td>${escHtml(row.mobile)}</td>` +
+              `<td class="n">${escHtml(row.seats)}</td>` +
+              `<td>${escHtml(row.status)}</td>` +
+              `<td class="n">${escHtml(row.due)}</td>` +
+              `<td class="n">${escHtml(row.received)}</td>` +
+              `<td class="n"><b>${escHtml(row.outstanding)}</b></td>` +
+              '</tr>'
+          )
+          .join('') +
+        `<tr class="s"><td colspan="7">Total outstanding</td>` +
+        `<td class="n">${escHtml(m.chased)}</td></tr>` +
+        '</table>') +
+    '<h2>Every entry</h2>' +
+    (entries.length === 0
+      ? '<p class="none">No entries recorded.</p>'
+      : '<table><tr>' +
+        ['Date', 'Type', 'Category', 'Title', 'Paid to / from', 'Amount']
+          .map((h) => `<th>${escHtml(h)}</th>`)
+          .join('') +
+        '</tr>' +
+        entries
+          .map(
+            (e) =>
+              '<tr>' +
+              `<td>${escHtml(e.date)}</td><td>${escHtml(e.type)}</td>` +
+              `<td>${escHtml(e.category)}</td><td>${escHtml(e.title)}</td>` +
+              `<td>${escHtml(e.party ?? '')}</td>` +
+              `<td class="n">${escHtml(e.amount)}</td></tr>`
+          )
+          .join('') +
+        '</table>') +
+    '</body></html>'
+  );
+}
+
 export function incomeExpenseCsv(
   eventTitle: string,
   eventDate: string,
   totals: EventTotals,
-  entries: EventFinanceEntry[]
+  entries: EventFinanceEntry[],
+  bookings: EventRegistration[] = []
 ): string {
   const outstanding = totals.bookedDue - totals.bookedReceived;
   const income = totals.bookedReceived + totals.otherIncome;
   const categories = categoriesIn(entries);
+  const unpaid = unpaidRows(bookings);
 
   return sheet([
     row('INCOME AND EXPENSES'),
@@ -385,6 +675,14 @@ export function incomeExpenseCsv(
     row('People counted', totals.participants),
     row('Cost per person', totals.costPerPerson),
     row('Needed per person to break even', totals.breakEvenPerPerson),
+    '',
+    row('NOT YET PAID'),
+    row('Bookings still owing', unpaid.length),
+    row('Total outstanding', unpaid.reduce((sum, r) => sum + r.outstanding, 0)),
+    row('No.', 'Name', 'Mobile', 'Seats', 'Status', 'Due', 'Received', 'Outstanding'),
+    ...unpaid.map((r) =>
+      row(r.serial ?? '', r.name, r.mobile, r.seats, r.status, r.due, r.received, r.outstanding)
+    ),
     '',
     row('EVERY ENTRY'),
     row(
