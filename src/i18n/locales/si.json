@@ -1434,7 +1434,7 @@
     "notEnoughSeats": "එතරම් ස්ථාන ඉතිරිව නැත.",
     "exportExcel": "Excel වෙත නිර්යාත",
     "summary": "සාරාංශය",
-    "summaryPdf": "PDF",
+    "summaryPdf": "Summary (PDF)",
     "manifest": "Bus manifest",
     "manifestPdf": "Manifest PDF",
     "exported": "වෙන් කිරීම් {{count}} ක් නිර්යාත විය.",
