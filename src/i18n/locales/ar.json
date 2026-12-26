@@ -1434,7 +1434,7 @@
     "notEnoughSeats": "لم يتبق هذا العدد من الأماكن.",
     "exportExcel": "تصدير إلى Excel",
     "summary": "الملخص",
-    "summaryPdf": "PDF",
+    "summaryPdf": "Summary (PDF)",
     "manifest": "Bus manifest",
     "manifestPdf": "Manifest PDF",
     "exported": "صُدِّر {{count}} حجزًا.",

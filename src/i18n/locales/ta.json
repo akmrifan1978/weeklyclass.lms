@@ -1434,7 +1434,7 @@
     "notEnoughSeats": "அத்தனை இடங்கள் மீதமில்லை.",
     "exportExcel": "எக்செல் ஏற்றுமதி",
     "summary": "சுருக்கம்",
-    "summaryPdf": "PDF",
+    "summaryPdf": "Summary (PDF)",
     "manifest": "Bus manifest",
     "manifestPdf": "Manifest PDF",
     "exported": "{{count}} பதிவுகள் ஏற்றுமதி செய்யப்பட்டன.",
