@@ -1689,7 +1689,13 @@
     "statementThanks": "Thank you for your contribution. May Allah accept it from you.",
     "bookingNumber": "Booking number",
     "participant": "Participant",
-    "ageGroup": "Age group"
+    "ageGroup": "Age group",
+    "refundOnly": "Refund",
+    "refundOnlyHelp": "{{name}} has {{held}} on this booking. How much is going back? The booking and the seats are not touched.",
+    "refundOnlyHint": "For an overpayment or a correction. To refund because somebody is withdrawing, use Cancel booking instead.",
+    "refundedOnly": "{{amount}} recorded as refunded. The booking is unchanged.",
+    "refundCancelledBooking": "This booking is already cancelled. Its refund was recorded when it was cancelled.",
+    "refundNothingToGive": "There is nothing left to refund on this booking."
   },
   "notes": {
     "new": "New note",

@@ -163,6 +163,11 @@ export function BookingsSheet({
   const [partAmount, setPartAmount] = useState('');
   const [refunding, setRefunding] = useState<EventRegistration | null>(null);
   const [refundAmount, setRefundAmount] = useState('');
+  /* Handing money back WITHOUT cancelling - an overpayment corrected, not a
+     withdrawal. Its own state, because the two sheets ask different questions
+     and sharing one would let a half-typed cancellation leak into a refund. */
+  const [refundOnly, setRefundOnly] = useState<EventRegistration | null>(null);
+  const [refundOnlyAmount, setRefundOnlyAmount] = useState('');
   const [confirmDeleteAll, setConfirmDeleteAll] = useState(false);
   const [deletingAll, setDeletingAll] = useState(false);
   const [confirmDeleteOne, setConfirmDeleteOne] = useState<EventRegistration | null>(null);
@@ -1037,6 +1042,16 @@ export function BookingsSheet({
                       />
                     ) : null}
                     <Button
+                      label={t('event.refundOnly')}
+                      icon="arrow-undo-outline"
+                      size="sm"
+                      variant="ghost"
+                      onPress={() => {
+                        setRefundOnlyAmount('');
+                        setRefundOnly(row);
+                      }}
+                    />
+                    <Button
                       label={t('event.cancelBooking')}
                       icon="close-circle-outline"
                       size="sm"
@@ -1389,6 +1404,50 @@ export function BookingsSheet({
           keyboardType="numeric"
           icon="arrow-undo-outline"
           hint={t('event.refundHint')}
+          containerStyle={{ marginBottom: 0 }}
+        />
+      </FormSheet>
+
+      {/* Handing money back on a booking that is STILL COMING.
+          The counterpart to the sheet above: that one ends a booking and
+          settles up on the way out, this one corrects what was taken and
+          leaves the seats exactly where they are. */}
+      <FormSheet
+        visible={Boolean(refundOnly)}
+        title={t('event.refundOnly')}
+        onClose={() => setRefundOnly(null)}
+        submitLabel={t('event.refundOnly')}
+        submitting={busyId === refundOnly?.id}
+        onSubmit={async () => {
+          const row = refundOnly;
+          if (!row || !user) return;
+          const typed = Number(refundOnlyAmount);
+          if (!Number.isFinite(typed) || typed <= 0) {
+            toast.error(t('event.amountInvalid'));
+            return;
+          }
+          await run(row, async () => {
+            await bookings.refundWithoutCancelling(row, typed, user);
+            toast.success(t('event.refundedOnly', { amount: typed }));
+          });
+          setRefundOnly(null);
+        }}
+      >
+        <Text style={styles.sheetFact}>
+          {t('event.refundOnlyHelp', {
+            name: refundOnly?.userName ?? '',
+            held: `${refundOnly ? bookings.netReceivedOn(refundOnly) : 0} ${
+              refundOnly?.currency ?? ''
+            }`,
+          })}
+        </Text>
+        <TextField
+          label={`${t('event.refundAmount')} (${refundOnly?.currency ?? ''})`}
+          value={refundOnlyAmount}
+          onChangeText={(v) => setRefundOnlyAmount(v.replace(/[^0-9.]/g, ''))}
+          keyboardType="numeric"
+          icon="arrow-undo-outline"
+          hint={t('event.refundOnlyHint')}
           containerStyle={{ marginBottom: 0 }}
         />
       </FormSheet>
