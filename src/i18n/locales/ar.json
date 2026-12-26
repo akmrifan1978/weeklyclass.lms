@@ -2148,7 +2148,11 @@
     "reportBudgetHint": "تصنيفاً تصنيفاً، ما خُطط له وما بلغته الكلفة.",
     "reportIncome": "الإيرادات والمصروفات",
     "reportIncomeHint": "كل ما دخل وخرج، مع أرقام الفرد وكل قيد.",
-    "manageBookingsHint": "اضغط \"الحجوزات\" أعلاه لمعرفة من حجز، لاعتماد الحجز أو رفضه، ولتسجيل المدفوعات."
+    "manageBookingsHint": "اضغط \"الحجوزات\" أعلاه لمعرفة من حجز، لاعتماد الحجز أو رفضه، ولتسجيل المدفوعات.",
+    "reportIncomeExcel": "Income and expenses (Excel)",
+    "reportIncomeExcelHint": "Formatted spreadsheet, with the list of who has not paid.",
+    "reportIncomePdf": "Income and expenses (PDF)",
+    "reportIncomePdfHint": "A page to print or hand to the committee, with who has not paid."
   },
   "promo": {
     "title": "رموز الدعوة",

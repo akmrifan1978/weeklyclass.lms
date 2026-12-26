@@ -2148,7 +2148,11 @@
     "reportBudgetHint": "ஒவ்வொரு பிரிவிலும் திட்டமிட்டதும் ஆனதும்.",
     "reportIncome": "வருமானம் மற்றும் செலவு",
     "reportIncomeHint": "வந்தது போனது அனைத்தும், ஒரு நபர் கணக்கும் ஒவ்வொரு பதிவும்.",
-    "manageBookingsHint": "யார் பதிவு செய்துள்ளார்கள் என்பதைப் பார்க்கவும், அனுமதிக்கவும் அல்லது மறுக்கவும், கட்டணத்தைப் பதிவு செய்யவும் மேலே உள்ள \"பதிவுகள்\" என்பதை அழுத்தவும்."
+    "manageBookingsHint": "யார் பதிவு செய்துள்ளார்கள் என்பதைப் பார்க்கவும், அனுமதிக்கவும் அல்லது மறுக்கவும், கட்டணத்தைப் பதிவு செய்யவும் மேலே உள்ள \"பதிவுகள்\" என்பதை அழுத்தவும்.",
+    "reportIncomeExcel": "Income and expenses (Excel)",
+    "reportIncomeExcelHint": "Formatted spreadsheet, with the list of who has not paid.",
+    "reportIncomePdf": "Income and expenses (PDF)",
+    "reportIncomePdfHint": "A page to print or hand to the committee, with who has not paid."
   },
   "promo": {
     "title": "சலுகைக் குறியீடுகள்",

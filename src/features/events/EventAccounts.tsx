@@ -15,10 +15,12 @@ import {
   budgetReportCsv,
   detailsFor,
   incomeExpenseCsv,
+  incomeExpenseDocument,
+  incomeExpenseXls,
   removeEntry,
   saveEntry,
 } from '@/services/eventFinanceService';
-import { safeFilename, saveTextFile } from '@/utils/download';
+import { printDocument, safeFilename, saveTextFile } from '@/utils/download';
 import type { EventFinanceEntry } from '@/types';
 import { ImageField } from '@/components/shared/ImageField';
 import { CrashBoundary } from '@/components/shared/CrashBoundary';
@@ -80,6 +82,9 @@ export function EventAccounts({ eventId }: { eventId: string }) {
       totals: details.totals,
       entries: details.entries,
       budget: details.budget,
+      // Carried through so the reports can say WHO still owes, not merely how
+      // much. Already read by `detailsFor`; keeping it costs nothing.
+      bookings: details.bookings,
     };
   }, [eventId]);
 
@@ -199,8 +204,38 @@ export function EventAccounts({ eventId }: { eventId: string }) {
         safeFilename(`${title}-${kind === 'budget' ? 'budget-vs-actual' : 'income-expenses'}`, 'csv'),
         kind === 'budget'
           ? budgetReportCsv(title, date, data.totals, data.entries, data.budget)
-          : incomeExpenseCsv(title, date, data.totals, data.entries)
+          : incomeExpenseCsv(title, date, data.totals, data.entries, data.bookings)
       );
+      toast.success(t('eventDash.reportDone'));
+    } catch (err) {
+      toast.error(friendlyMessage(err, t));
+    }
+  };
+
+  /**
+   * The income and expense report in the two forms somebody actually asks for.
+   *
+   * The spreadsheet opens formatted rather than as a wall of commas, and the
+   * page prints. Both are built from what is already on screen, so neither
+   * costs a read, and both carry the list of who has not paid - which is the
+   * question "still outstanding" always raises and which no report here could
+   * answer until now.
+   */
+  const exportIncome = async (as: 'excel' | 'pdf') => {
+    if (!data?.event || !data.totals) return;
+    try {
+      const { title, date } = data.event;
+      if (as === 'pdf') {
+        await printDocument(
+          safeFilename(`${title}-income-expenses`, 'html'),
+          incomeExpenseDocument(title, date, data.totals, data.entries, data.bookings)
+        );
+      } else {
+        await saveTextFile(
+          safeFilename(`${title}-income-expenses`, 'xls'),
+          incomeExpenseXls(title, date, data.totals, data.entries, data.bookings)
+        );
+      }
       toast.success(t('eventDash.reportDone'));
     } catch (err) {
       toast.error(friendlyMessage(err, t));
@@ -437,6 +472,34 @@ export function EventAccounts({ eventId }: { eventId: string }) {
               <View style={{ flex: 1 }}>
                 <Text style={styles.reportTitle}>{t('eventDash.reportIncome')}</Text>
                 <Text style={styles.reportHint}>{t('eventDash.reportIncomeHint')}</Text>
+              </View>
+              <Ionicons name="download-outline" size={18} color={colors.textMuted} />
+            </Pressable>
+            {/* The same report, formatted. The CSV above stays for whoever
+                feeds it to something else. */}
+            <Pressable
+              onPress={() => void exportIncome('excel')}
+              accessibilityRole="button"
+              accessibilityLabel={t('eventDash.reportIncomeExcel')}
+              style={({ pressed }) => [styles.reportRow, { opacity: pressed ? 0.6 : 1 }]}
+            >
+              <Ionicons name="grid-outline" size={18} color={colors.primary} />
+              <View style={{ flex: 1 }}>
+                <Text style={styles.reportTitle}>{t('eventDash.reportIncomeExcel')}</Text>
+                <Text style={styles.reportHint}>{t('eventDash.reportIncomeExcelHint')}</Text>
+              </View>
+              <Ionicons name="download-outline" size={18} color={colors.textMuted} />
+            </Pressable>
+            <Pressable
+              onPress={() => void exportIncome('pdf')}
+              accessibilityRole="button"
+              accessibilityLabel={t('eventDash.reportIncomePdf')}
+              style={({ pressed }) => [styles.reportRow, { opacity: pressed ? 0.6 : 1 }]}
+            >
+              <Ionicons name="print-outline" size={18} color={colors.primary} />
+              <View style={{ flex: 1 }}>
+                <Text style={styles.reportTitle}>{t('eventDash.reportIncomePdf')}</Text>
+                <Text style={styles.reportHint}>{t('eventDash.reportIncomePdfHint')}</Text>
               </View>
               <Ionicons name="download-outline" size={18} color={colors.textMuted} />
             </Pressable>
