@@ -36,9 +36,16 @@ export function netReceivedOn(registration: EventRegistration): number {
   return receivedOn(registration) - refundedOn(registration);
 }
 
-/** Still owed. Never negative: an overpayment is not a debt the other way. */
+/**
+ * Still owed. Never negative: an overpayment is not a debt the other way.
+ *
+ * Measured against what the event has KEPT, not what arrived. Money refunded
+ * is money the booking no longer has to its credit: a family who paid 280,
+ * had 100 handed back and owes 245 is 65 short, and reading the gross 280
+ * would report them as settled while 65 was missing.
+ */
 export function outstandingOn(registration: EventRegistration): number {
-  return Math.max(0, (Number(registration.amount) || 0) - receivedOn(registration));
+  return Math.max(0, (Number(registration.amount) || 0) - netReceivedOn(registration));
 }
 
 /**
@@ -59,8 +66,24 @@ export function outstandingOn(registration: EventRegistration): number {
  * a zero on a confirmed booking is a zero nobody is waiting for.
  */
 export function paymentStateOf(registration: EventRegistration): PaymentState {
-  if (refundedOn(registration) > 0) return 'refunded';
-  const received = receivedOn(registration);
+  /*
+   * A REFUND IS NOT ALWAYS THE END OF A BOOKING.
+   *
+   * Any refund at all used to mean 'refunded', because the only refund that
+   * could exist was part of a cancellation. Money can now be handed back on a
+   * booking that is still coming - an overpayment corrected, a child moved to
+   * a free band - and reading that as 'refunded' put a red chip on a family
+   * who are fully paid and expected at the door.
+   *
+   * So it is 'refunded' when the booking has nothing left to its credit, or
+   * when it is cancelled and the money went with it. Otherwise the booking is
+   * judged on what it has KEPT, which is the figure that says whether anybody
+   * still owes anything.
+   */
+  const refunded = refundedOn(registration);
+  const received = netReceivedOn(registration);
+  const gone = registration.status === 'cancelled' || registration.status === 'rejected';
+  if (refunded > 0 && (received <= 0 || gone)) return 'refunded';
   const asked = Number(registration.amount) || 0;
   if (received <= 0) {
     return asked <= 0 && registration.status === 'confirmed' ? 'free' : 'unpaid';

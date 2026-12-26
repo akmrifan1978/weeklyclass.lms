@@ -1321,6 +1321,91 @@ export async function cancel(
 }
 
 /**
+ * Hands money back WITHOUT cancelling the booking.
+ *
+ * The only way to refund anybody used to be to cancel them, because the first
+ * refund this app ever needed was part of a cancellation. That made an
+ * ordinary correction impossible: a family who sent 280 for a 245 booking
+ * could not be given their 35 back unless the centre also took away the seats
+ * they had paid for. The organiser's real choice was to keep money that was
+ * not theirs or to cancel seven people over an overpayment.
+ *
+ * SO THIS CHANGES MONEY AND NOTHING ELSE. The status does not move, the seats
+ * are not released, the coach places stay with the names on them. It is the
+ * counterpart to `cancel`'s refund, not a replacement: cancelling still hands
+ * money back in its own write, because the rules seal a cancelled booking
+ * against every later change.
+ *
+ * CLAMPED AGAINST THE DOCUMENT, NEVER THE SCREEN. The same lesson `cancel`
+ * records: a screen's copy can be minutes old, and refunding against a stale
+ * figure lets more go out than ever came in - an event reporting negative
+ * income for money it never held. The ceiling is what this booking has
+ * received, less whatever has already gone back.
+ */
+export async function refundWithoutCancelling(
+  registration: EventRegistration,
+  amount: number,
+  actor: AppUser
+): Promise<void> {
+  const bookingRef = doc(db, COLLECTIONS.eventRegistrations, registration.id);
+  let given = 0;
+
+  await runTransaction(db, async (tx) => {
+    const booking = await tx.get(bookingRef);
+    if (!booking.exists()) return;
+    const live = booking.data() as EventRegistration;
+
+    /*
+     * A cancelled booking is refunded through `cancel`, in the write that
+     * cancels it. The rules refuse to touch one afterwards, so attempting it
+     * here would fail at the database with an error about permissions that
+     * says nothing about the real reason.
+     */
+    if (live.status === 'cancelled' || live.status === 'rejected') {
+      throw new Error('event.refundCancelledBooking');
+    }
+
+    const alreadyBack = refundedOn(live);
+    const ceiling = money(receivedOn(live) - alreadyBack);
+    given = money(Math.max(0, Math.min(Number(amount) || 0, ceiling)));
+    if (given <= 0) throw new Error('event.refundNothingToGive');
+
+    tx.update(bookingRef, {
+      // Added to what has already gone back, not replacing it: a booking can
+      // be corrected more than once, and each correction is real money.
+      refundedAmount: money(alreadyBack + given),
+      refundedAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    });
+  });
+
+  if (given <= 0) return;
+
+  // The ticket carries the figures, so it has to be told.
+  await refreshPublicTicket(registration.id);
+
+  if (actor.uid !== registration.userId) {
+    void notify(
+      registration,
+      actor,
+      'Refund recorded',
+      `${given} ${registration.currency} is being refunded against your booking for ` +
+        `"${registration.eventTitle}". Your place is unchanged.`
+    );
+  }
+
+  void audit.log({
+    actor,
+    action: 'UPDATE',
+    collection: COLLECTIONS.eventRegistrations,
+    documentId: registration.id,
+    summary:
+      `Refunded ${given} ${registration.currency} to ${registration.userName} for ` +
+      `"${registration.eventTitle}" without cancelling the booking`,
+  });
+}
+
+/**
  * Declines a pending request.
  *
  * Distinct from cancelling. Nothing is released, because a waitlisted request
