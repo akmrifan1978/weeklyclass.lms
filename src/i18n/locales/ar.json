@@ -1682,7 +1682,14 @@
     "gapNationality": "{{count}} traveller(s) with no nationality on their account",
     "gapSeat": "{{count}} booking(s) with no seat chosen",
     "gapNeverAsksId": "The Iqama column cannot fill: this event asks nobody for an ID number. Set \"ID number for each participant\" when you edit the event.",
-    "gapNeverAsksPermit": "The Nusuk column cannot fill: this event asks nobody for a permit number. Set \"Permit number for each participant\" when you edit the event."
+    "gapNeverAsksPermit": "The Nusuk column cannot fill: this event asks nobody for a permit number. Set \"Permit number for each participant\" when you edit the event.",
+    "statementDownload": "Download this statement",
+    "statementIssued": "Issued",
+    "statementSettled": "Settled in full",
+    "statementThanks": "Thank you for your contribution. May Allah accept it from you.",
+    "bookingNumber": "Booking number",
+    "participant": "Participant",
+    "ageGroup": "Age group"
   },
   "notes": {
     "new": "ملاحظة جديدة",

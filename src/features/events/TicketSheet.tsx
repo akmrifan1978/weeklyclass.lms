@@ -6,6 +6,7 @@ import { useTranslation } from 'react-i18next';
 
 import { brand, colors, fontSize, fontWeight, radius, spacing } from '@/constants/theme';
 import { formatDate } from '@/utils/date';
+import { printDocument, safeFilename } from '@/utils/download';
 import {
   outstandingOn,
   paymentStateOf,
@@ -176,6 +177,25 @@ export function TicketSheet({
       registration.bus ?? null,
       names.length ? names.join(', ') : null,
       hideAmount ? null : `${t('event.payment')}: ${t(paid ? 'event.paidYes' : 'event.paidNo')}`,
+      /*
+       * The figures, when the organiser has opened the statement.
+       *
+       * Only then: a "Paid" with no number was all this line ever carried,
+       * which is no use to the person in the family who actually sent the
+       * money and wants to know what reached the centre. These are the
+       * holder's OWN figures, already on their own screen, and it is their
+       * choice to forward them. Nothing about anybody else's booking, and no
+       * total for the event, has ever been on this card to leak.
+       */
+      statement && !hideAmount
+        ? `${t('event.totalDue')}: ${registration.amount} ${registration.currency}`
+        : null,
+      statement && !hideAmount
+        ? `${t('eventDash.received')}: ${received} ${registration.currency}`
+        : null,
+      statement && !hideAmount && owing > 0
+        ? `${t('eventDash.outstanding')}: ${owing} ${registration.currency}`
+        : null,
       '',
       t('event.ticketScan'),
       bookings.ticketUrl(code),
@@ -186,6 +206,39 @@ export function TicketSheet({
     // No number in the link: WhatsApp then asks who to send it to, which is
     // the question the holder is answering.
     Linking.openURL(`https://wa.me/?text=${encodeURIComponent(text)}`).catch(() => undefined);
+  };
+
+  /**
+   * The statement as a page to keep, print or attach.
+   *
+   * The WhatsApp line is for telling somebody; this is for filing. A family
+   * that gave 245 for seven people wants the seven lines, and a treasurer
+   * asked to reconcile wants something with a reference on it.
+   */
+  const printStatement = async () => {
+    await printDocument(
+      safeFilename(`${registration.eventTitle ?? 'event'}-statement`, 'html'),
+      bookings.statementDocument(registration, event, {
+        title: t('eventDash.statementTitle'),
+        forWhom: t('event.mainParticipant'),
+        reference: t('event.bookingNumber'),
+        ticket: t('event.ticketCode'),
+        issued: t('event.statementIssued'),
+        person: t('event.participant'),
+        band: t('event.ageGroup'),
+        amount: t('event.contribution'),
+        seats: t('event.totalSeats'),
+        due: t('event.totalDue'),
+        received: t('eventDash.received'),
+        refunded: t('eventDash.refunded'),
+        outstanding: t('eventDash.outstanding'),
+        paidOn: t('eventDash.statementPaidOn'),
+        notPaid: t('eventDash.statementNotPaid'),
+        settled: t('event.statementSettled'),
+        thanks: t('event.statementThanks'),
+        bandLabel: (band: string) => t(`event.age_${band}`, { defaultValue: band }),
+      })
+    ).catch(() => undefined);
   };
 
   return (
@@ -377,6 +430,18 @@ export function TicketSheet({
                     : t('eventDash.statementNotPaid')
                 }
               />
+              {/* A copy that leaves the app. The figures above are already
+                  theirs; this is the form of them they can file or forward. */}
+              <Pressable
+                onPress={() => void printStatement()}
+                accessibilityRole="button"
+                style={styles.statementButton}
+              >
+                <Ionicons name="download-outline" size={16} color={brand.orange} />
+                <Text style={styles.statementButtonText}>
+                  {t('event.statementDownload')}
+                </Text>
+              </Pressable>
             </View>
           ) : null}
 
@@ -597,6 +662,18 @@ const styles = StyleSheet.create({
   },
   paid: { color: colors.success },
   unpaid: { color: colors.warning },
+  statementButton: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 6,
+    marginTop: spacing.sm,
+    paddingVertical: spacing.sm,
+    borderRadius: radius.sm,
+    borderWidth: 1,
+    borderColor: brand.orange,
+  },
+  statementButtonText: { fontSize: fontSize.sm, fontWeight: fontWeight.semibold, color: brand.orange },
   statement: {
     marginTop: spacing.sm,
     padding: spacing.sm,

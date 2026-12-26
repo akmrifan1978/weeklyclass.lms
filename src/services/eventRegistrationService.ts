@@ -1503,6 +1503,124 @@ export function publicTicket(code: string): Promise<PublicTicket | null> {
   return getById<PublicTicket>(COLLECTIONS.publicTickets, String(code ?? '').toUpperCase());
 }
 
+/**
+ * One family's own statement of what they gave, as a page they can keep.
+ *
+ * THE FIGURES ARE ALREADY ON THEIR TICKET when the organiser has turned the
+ * statement on. What was missing was a form of it that leaves the app: a
+ * receipt to file, to forward, or to hand to whoever in the family actually
+ * paid. A screenshot of a card is not that.
+ *
+ * BUILT ENTIRELY FROM THE BOOKING, which the holder may already read. It
+ * touches nothing in the event's accounts, so there is no path here from a
+ * person's own receipt to what the gathering cost the centre.
+ *
+ * ONE PERSON'S OWN MONEY AND NOBODY ELSE'S. No other booking is read, no
+ * total for the event appears, and the only names on it are the people this
+ * family booked for.
+ *
+ * The per-person breakdown is the point rather than a decoration: a family of
+ * six paying 35 each wants to see six lines of 35, not a bare 210 they have to
+ * take on trust - and an infant at zero is the line that most often needs
+ * explaining.
+ */
+export function statementDocument(
+  registration: EventRegistration,
+  event: CalendarEvent | null | undefined,
+  words: {
+    title: string;
+    forWhom: string;
+    reference: string;
+    ticket: string;
+    issued: string;
+    person: string;
+    band: string;
+    amount: string;
+    seats: string;
+    due: string;
+    received: string;
+    refunded: string;
+    outstanding: string;
+    paidOn: string;
+    notPaid: string;
+    settled: string;
+    thanks: string;
+    /** "adult" -> "Adult", in the reader's language. */
+    bandLabel: (band: string) => string;
+  }
+): string {
+  const currency = registration.currency ?? '';
+  const people = registration.participants?.length
+    ? registration.participants
+    : [{ name: registration.userName, ageGroup: 'adult' as const, price: registration.amount }];
+  const received = receivedOn(registration);
+  const refunded = refundedOn(registration);
+  const owing = outstandingOn(registration);
+  const figure = (value: number): string => `${money(value)} ${currency}`;
+
+  const line = (label: string, value: string, strong = false): string =>
+    `<tr${strong ? ' class="strong"' : ''}><td>${esc(label)}</td>` +
+    `<td class="n">${esc(value)}</td></tr>`;
+
+  return (
+    '<!DOCTYPE html><html><head><meta charset="utf-8" />' +
+    `<title>${esc(words.title)}</title><style>` +
+    '@page{size:A4 portrait;margin:18mm}' +
+    "body{font-family:Calibri,Segoe UI,Arial,sans-serif;font-size:11pt;color:#1A1A1A;margin:0}" +
+    'h1{font-size:17pt;color:#1F5C8B;margin:0 0 2px}' +
+    'p.sub{color:#6B7A8C;margin:0 0 14px;font-size:10pt}' +
+    'table{border-collapse:collapse;width:100%;margin-bottom:14px}' +
+    'th,td{border:1px solid #B8C9D9;padding:6px 8px;text-align:left}' +
+    'th{background:#F2F6FA;color:#1F5C8B}' +
+    'td.n{text-align:right;white-space:nowrap;font-variant-numeric:tabular-nums}' +
+    'tr.strong td{font-weight:700;background:#F2F6FA}' +
+    'p.thanks{margin-top:18px;color:#1F5C8B}' +
+    '</style></head><body>' +
+    `<h1>${esc(words.title)}</h1>` +
+    `<p class="sub">${esc(
+      [event?.title ?? registration.eventTitle, event?.date, event?.venue ?? event?.location]
+        .filter(Boolean)
+        .join('  \u00b7  ')
+    )}</p>` +
+    '<table>' +
+    `<tr><td>${esc(words.forWhom)}</td><td>${esc(registration.userName)}</td></tr>` +
+    `<tr><td>${esc(words.reference)}</td><td>#${esc(
+      registration.serial ?? ''
+    )}</td></tr>` +
+    `<tr><td>${esc(words.ticket)}</td><td>${esc(ticketCode(registration.id))}</td></tr>` +
+    `<tr><td>${esc(words.issued)}</td><td>${esc(
+      new Date().toISOString().slice(0, 10)
+    )}</td></tr>` +
+    '</table>' +
+    `<table><tr><th>${esc(words.person)}</th><th>${esc(words.band)}</th>` +
+    `<th class="n">${esc(words.amount)}</th></tr>` +
+    people
+      .map(
+        (person) =>
+          `<tr><td>${esc(person.name)}</td>` +
+          `<td>${esc(person.ageGroup ? words.bandLabel(person.ageGroup) : '')}</td>` +
+          `<td class="n">${esc(figure(Number(person.price) || 0))}</td></tr>`
+      )
+      .join('') +
+    '</table>' +
+    '<table>' +
+    line(words.seats, String(registration.seats ?? people.length)) +
+    line(words.due, figure(Number(registration.amount) || 0)) +
+    line(words.received, figure(received)) +
+    (refunded > 0 ? line(words.refunded, `\u2212 ${figure(refunded)}`) : '') +
+    line(words.outstanding, owing > 0 ? figure(owing) : words.settled, true) +
+    line(
+      words.paidOn,
+      received > 0 && registration.paidAt
+        ? toDateString(registration.paidAt).slice(0, 10)
+        : words.notPaid
+    ) +
+    '</table>' +
+    `<p class="thanks">${esc(words.thanks)}</p>` +
+    '</body></html>'
+  );
+}
+
 /** Marks a booking as paid. Admin bookkeeping, not a payment gateway. */
 /*
  * A booking's money is worked out in `@/utils/bookingMoney`, and re-exported
