@@ -344,6 +344,25 @@ function SettingsScreen() {
 
         <Spacer />
 
+        {/* Closing the app is not a preference among preferences, so it gets
+            its own heading rather than a row inside another card. The warning
+            is part of the control: an organiser needs to know, at the moment
+            they reach for it, that tickets stop opening too. */}
+        <SectionHeader title={t('settings.maintenance')} icon="construct-outline" />
+        <Card>
+          <ToggleRow
+            label={t('settings.maintenanceMode')}
+            description={t('settings.maintenanceModeHelp')}
+            value={form.maintenanceMode === true}
+            onValueChange={(v) => set('maintenanceMode', v)}
+          />
+          {form.maintenanceMode === true ? (
+            <Text style={styles.maintenanceWarning}>{t('settings.maintenanceWarning')}</Text>
+          ) : null}
+        </Card>
+
+        <Spacer />
+
         <SectionHeader title={t('settings.registration')} icon="person-add-outline" />
         <Card>
           <ToggleRow
@@ -627,6 +646,12 @@ export default function AdminSettings() {
 }
 
 const styles = StyleSheet.create({
+  maintenanceWarning: {
+    fontSize: 13,
+    lineHeight: 19,
+    color: colors.warning,
+    marginTop: 10,
+  },
   reach: { fontSize: 13, fontWeight: '600', color: '#111A2E' },
   reachHint: { fontSize: 11, color: '#4B5A75', lineHeight: 16, marginTop: 4, marginBottom: 12 },
   sectionHint: {

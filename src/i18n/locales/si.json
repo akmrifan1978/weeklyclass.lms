@@ -893,7 +893,11 @@
     "scholarAccountPick": "ගුරුවරයෙකු හෝ පරිපාලකයෙකු තෝරන්න",
     "scholarNotLinked": "තවම ගිණුමකට සම්බන්ධ කර නැත — මෙම මවුලවිගේ ප්‍රශ්න ගැන කිසිවෙකුට දැනුම් නොදේ.",
     "socialHint": "සම්පූර්ණ සබැඳිය අලවන්න. උදා: https://facebook.com/yourpage — පිටුවේ නම සබැඳියක් නොවේ.",
-    "socialNotALink": "මෙය සබැඳියක් නොවේ. පිටුව විවෘත කර, ලිපිනය පිටපත් කර මෙහි අලවන්න."
+    "socialNotALink": "මෙය සබැඳියක් නොවේ. පිටුව විවෘත කර, ලිපිනය පිටපත් කර මෙහි අලවන්න.",
+    "maintenance": "Maintenance",
+    "maintenanceMode": "Close the app for maintenance",
+    "maintenanceModeHelp": "Everybody except admins sees a short notice instead of the app.",
+    "maintenanceWarning": "The app is closed now. Students, teachers, guests, the public pages and event tickets are all showing the notice. Only admins can sign in."
   },
   "confirm": {
     "deleteTitle": "මෙම වාර්තාව මකන්නද?",
@@ -2198,5 +2202,10 @@
     "expired": "එම කේතයේ කාලය අවසන්.",
     "usedUp": "එම කේතය උපරිම වාර ගණන භාවිත කර ඇත.",
     "wrongEvent": "එම කේතය වෙනත් උත්සවයකට අයත් ය."
+  },
+  "maintenance": {
+    "title": "App under maintenance",
+    "sorry": "Sorry for the inconvenience.",
+    "back": "We are improving the app and it will be back shortly. Please check again soon."
   }
 }

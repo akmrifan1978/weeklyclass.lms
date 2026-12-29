@@ -1532,6 +1532,21 @@ export interface BannerItem {
 
 export interface AppSettings {
   /**
+   * Closes the app to everybody but administrators.
+   *
+   * For the twenty minutes a real change needs - a database migration, a
+   * release that has to land in one piece - when half-finished state in front
+   * of 98 students is worse than a locked door. An admin keeps the whole app
+   * and is the only one who does, so there is always somebody who can switch
+   * it back off.
+   *
+   * READ FAILURES MUST LEAVE THE APP OPEN. A flag that locks when it cannot be
+   * read turns a network blip into a centre-wide outage that nobody can sign
+   * in to repair - the lock would be holding the door shut against the only
+   * person with the key.
+   */
+  maintenanceMode?: boolean;
+  /**
    * When an admin last asked everybody to turn notifications on.
    *
    * A date rather than a flag, because the ask has to be repeatable: each time

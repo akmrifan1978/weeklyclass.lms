@@ -893,7 +893,11 @@
     "scholarAccountPick": "اختر معلمًا أو مشرفًا",
     "scholarNotLinked": "غير مرتبط بحساب بعد — لن يُشعَر أحد بالأسئلة الموجهة لهذا المولوي.",
     "socialHint": "الصق الرابط كاملاً، مثال: https://facebook.com/yourpage — اسم الصفحة ليس رابطاً.",
-    "socialNotALink": "هذا ليس رابطاً. افتح الصفحة وانسخ العنوان من المتصفح والصقه هنا."
+    "socialNotALink": "هذا ليس رابطاً. افتح الصفحة وانسخ العنوان من المتصفح والصقه هنا.",
+    "maintenance": "Maintenance",
+    "maintenanceMode": "Close the app for maintenance",
+    "maintenanceModeHelp": "Everybody except admins sees a short notice instead of the app.",
+    "maintenanceWarning": "The app is closed now. Students, teachers, guests, the public pages and event tickets are all showing the notice. Only admins can sign in."
   },
   "confirm": {
     "deleteTitle": "حذف هذا السجل؟",
@@ -2198,5 +2202,10 @@
     "expired": "انتهت صلاحية هذا الرمز.",
     "usedUp": "استُخدم هذا الرمز العدد الأقصى من المرات.",
     "wrongEvent": "هذا الرمز لفعالية أخرى."
+  },
+  "maintenance": {
+    "title": "App under maintenance",
+    "sorry": "Sorry for the inconvenience.",
+    "back": "We are improving the app and it will be back shortly. Please check again soon."
   }
 }

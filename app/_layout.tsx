@@ -1,4 +1,4 @@
-import React, { useEffect } from 'react';
+import React, { useEffect, useState } from 'react';
 import { Platform, View } from 'react-native';
 import { Stack, usePathname, useRouter, useSegments } from 'expo-router';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
@@ -12,6 +12,8 @@ import '@/i18n';
 import '@/services/installService';
 import { relieveStorage } from '@/utils/storageRelief';
 import { AuthProvider, useAuth } from '@/contexts/AuthContext';
+import { MaintenanceScreen } from '@/components/shared/MaintenanceScreen';
+import { watchSettings } from '@/services/settingsService';
 import { LanguageProvider, useLanguage } from '@/contexts/LanguageContext';
 import { OfflineBanner } from '@/components/shared/OfflineBanner';
 import { scopeForSegments, type ScopeLanguages } from '@/i18n/scopes';
@@ -44,6 +46,23 @@ function RoleGate({ children }: { children: React.ReactNode }) {
   useDocumentBranding();
   const { user, initialising, signingOut, isGuest } = useAuth();
   const { ready: languageReady } = useLanguage();
+
+  /**
+   * Whether the app is closed to everybody but administrators.
+   *
+   * STARTS FALSE AND ONLY EVER BECOMES TRUE ON A SUCCESSFUL READ. That is the
+   * whole safety design: a flag that locked while it was unknown would turn a
+   * dropped connection into a centre-wide outage, and the one person who could
+   * undo it would be locked out along with everyone else. Unknown means open.
+   *
+   * Live rather than fetched once, so ending maintenance reaches every open
+   * device by itself - nobody has to be told to reload.
+   */
+  const [locked, setLocked] = useState(false);
+  useEffect(
+    () => watchSettings((settings) => setLocked(settings?.maintenanceMode === true)),
+    []
+  );
   const segments = useSegments();
   const pathname = usePathname();
   const router = useRouter();
@@ -130,6 +149,24 @@ function RoleGate({ children }: { children: React.ReactNode }) {
    * now that sign-out no longer waits on an audit write, but brief and blank is
    * still worse than brief and explained.
    */
+  /*
+   * THE DOOR STAYS OPEN FOR WHOEVER HOLDS THE KEY.
+   *
+   * An administrator passes through untouched - that is the point of the
+   * setting. Everybody else meets the notice instead of the app, whatever
+   * they were trying to reach: dashboards, public pages, tickets, all of it.
+   *
+   * The sign-in screens are the one exception, and they have to be. An admin
+   * arriving on a new device is not yet an admin as far as this code is
+   * concerned - they are a signed-out visitor - so covering the sign-in form
+   * would make the lock impossible to undo by the only person allowed to undo
+   * it. A student who signs in there simply arrives at this same notice.
+   */
+  const signingIn = segments[0] === '(auth)';
+  if (locked && !signingIn && user?.role !== 'admin') {
+    return <MaintenanceScreen />;
+  }
+
   if (booting || signingOut) {
     return (
       <View style={{ flex: 1, backgroundColor: brand.navyDeep, justifyContent: 'center' }}>
