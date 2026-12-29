@@ -897,7 +897,9 @@
     "maintenance": "Maintenance",
     "maintenanceMode": "Close the app for maintenance",
     "maintenanceModeHelp": "Everybody except admins sees a short notice instead of the app.",
-    "maintenanceWarning": "The app is closed now. Students, teachers, guests, the public pages and event tickets are all showing the notice. Only admins can sign in."
+    "maintenanceWarning": "The app is closed now. Students, teachers, guests, the public pages and event tickets are all showing the notice. Only admins can sign in.",
+    "maintenanceOn": "The app is now closed to everybody except admins.",
+    "maintenanceOff": "The app is open again for everybody."
   },
   "confirm": {
     "deleteTitle": "Delete this record?",
