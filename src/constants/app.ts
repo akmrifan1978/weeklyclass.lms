@@ -97,6 +97,9 @@ export const COLLECTIONS = {
 export const APP_SETTINGS_DOC = 'app';
 
 export const DEFAULT_SETTINGS: AppSettings = {
+  // Explicit, so the settings form always holds a real value rather than
+  // undefined - a switch bound to undefined reads as off but saves nothing.
+  maintenanceMode: false,
   appName: APP_NAME,
   tagline: APP_TAGLINE,
   venue: '',

@@ -111,6 +111,35 @@ function SettingsScreen() {
     setDirty(true);
   };
 
+  /**
+   * Closing the app happens the moment the switch moves, not at Save.
+   *
+   * It sat with twenty other preferences behind the Save button at the foot of
+   * the page, and the first time it was used the switch moved, the page was
+   * left, and nothing was written - the app stayed open while the organiser
+   * believed it was shut. A switch whose effect is immediate and visible has
+   * to behave that way, and it matters far more in the other direction: the
+   * moment somebody wants the app BACK, they must not have to find a button.
+   *
+   * The write is confirmed before the toast, and the switch goes back where it
+   * was if it fails, so it never shows a state the database does not hold.
+   * `form` is kept in step so a later Save cannot undo it.
+   */
+  const toggleMaintenance = async (value: boolean) => {
+    if (!user) return;
+    setForm((previous) => ({ ...previous, maintenanceMode: value }));
+    setBusy(true);
+    try {
+      await updateSettings({ maintenanceMode: value }, user);
+      toast.success(t(value ? 'settings.maintenanceOn' : 'settings.maintenanceOff'));
+    } catch (err) {
+      setForm((previous) => ({ ...previous, maintenanceMode: !value }));
+      toast.error(friendlyMessage(err, t));
+    } finally {
+      setBusy(false);
+    }
+  };
+
   const handleSave = async () => {
     if (!user) return;
     setBusy(true);
@@ -354,7 +383,7 @@ function SettingsScreen() {
             label={t('settings.maintenanceMode')}
             description={t('settings.maintenanceModeHelp')}
             value={form.maintenanceMode === true}
-            onValueChange={(v) => set('maintenanceMode', v)}
+            onValueChange={(v) => void toggleMaintenance(v)}
           />
           {form.maintenanceMode === true ? (
             <Text style={styles.maintenanceWarning}>{t('settings.maintenanceWarning')}</Text>
