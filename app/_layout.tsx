@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { Platform, View } from 'react-native';
+import { Platform, StyleSheet, View } from 'react-native';
 import { Stack, usePathname, useRouter, useSegments } from 'expo-router';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
@@ -163,9 +163,7 @@ function RoleGate({ children }: { children: React.ReactNode }) {
    * it. A student who signs in there simply arrives at this same notice.
    */
   const signingIn = segments[0] === '(auth)';
-  if (locked && !signingIn && user?.role !== 'admin') {
-    return <MaintenanceScreen />;
-  }
+  const shut = locked && !signingIn && user?.role !== 'admin';
 
   if (booting || signingOut) {
     return (
@@ -175,7 +173,30 @@ function RoleGate({ children }: { children: React.ReactNode }) {
     );
   }
 
-  return <>{children}</>;
+  /*
+   * THE NOTICE COVERS THE APP; IT DOES NOT REPLACE IT.
+   *
+   * Returning the notice INSTEAD of the children unmounted the navigator, and
+   * the navigator is what `router.push` pushes to - so the Admin Login link on
+   * the notice did nothing at all, and the one person able to lift the lock was
+   * the one person it shut out. The link was dead the moment the lock engaged.
+   *
+   * Laid over the top, the router stays mounted and the link works: pushing to
+   * `(auth)` flips `signingIn`, the cover comes off, and the sign-in form is
+   * there. The app continues to run underneath, which is the honest trade -
+   * this gate was always convenience rather than security, and Firestore rules
+   * remain the real boundary, so nothing is exposed by it still being there.
+   */
+  return (
+    <>
+      {children}
+      {shut ? (
+        <View style={[StyleSheet.absoluteFill, { zIndex: 9999, elevation: 9999 }]}>
+          <MaintenanceScreen />
+        </View>
+      ) : null}
+    </>
+  );
 }
 
 /**
