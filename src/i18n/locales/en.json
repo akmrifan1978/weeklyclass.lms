@@ -893,7 +893,11 @@
     "scholarAccountPick": "Choose a teacher or admin",
     "scholarNotLinked": "Not linked to an account yet — nobody is notified about questions for this Mowlavi.",
     "socialHint": "Paste the full link, e.g. https://facebook.com/yourpage. A page name is not a link.",
-    "socialNotALink": "This is not a link. Open the page, copy the address from the browser, and paste it here."
+    "socialNotALink": "This is not a link. Open the page, copy the address from the browser, and paste it here.",
+    "maintenance": "Maintenance",
+    "maintenanceMode": "Close the app for maintenance",
+    "maintenanceModeHelp": "Everybody except admins sees a short notice instead of the app.",
+    "maintenanceWarning": "The app is closed now. Students, teachers, guests, the public pages and event tickets are all showing the notice. Only admins can sign in."
   },
   "confirm": {
     "deleteTitle": "Delete this record?",
@@ -2198,5 +2202,10 @@
     "expired": "That code has expired.",
     "usedUp": "That code has been used the maximum number of times.",
     "wrongEvent": "That code is for a different event."
+  },
+  "maintenance": {
+    "title": "App under maintenance",
+    "sorry": "Sorry for the inconvenience.",
+    "back": "We are improving the app and it will be back shortly. Please check again soon."
   }
 }
